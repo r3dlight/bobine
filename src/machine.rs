@@ -2,7 +2,8 @@
 //!
 //! Signal path of each track:
 //!
-//! 1. input gain: how hard the tape is driven;
+//! 1. input gain: how hard the tape is driven, and the glue ([`crate::glue`]), a gentle
+//!    compression of that level, the same on every track;
 //! 2. record equalisation, which lifts the highs before the tape, so that they saturate first;
 //! 3. the tape itself ([`crate::tape`]), oversampled;
 //! 4. playback equalisation, the exact opposite of step 2;
@@ -16,6 +17,7 @@
 
 use crate::filters::{Biquad, Coeffs};
 use crate::flutter::{DelayLine, Transport, BASE_DELAY_SECONDS};
+use crate::glue::Glue;
 use crate::oversample::Oversampler;
 use crate::tape::{Tape, TapeParams};
 
@@ -81,6 +83,8 @@ pub struct Settings {
     /// Colour of the electronics, 0 (none) to 1: fuller low mids, softer highs, more even
     /// harmonics.
     pub warmth: f64,
+    /// Compression of the level sent to the tape, 0 (none) to 1.
+    pub glue: f64,
 }
 
 impl Default for Settings {
@@ -96,6 +100,7 @@ impl Default for Settings {
             hiss: 0.1,
             mix: 1.0,
             warmth: 0.3,
+            glue: 0.2,
         }
     }
 }
@@ -120,6 +125,7 @@ struct Voicing {
     loss_hz: f64,
     highs_db: f64,
     warmth: f64,
+    glue: f64,
     hiss: f64,
     flutter: f64,
     flutter_rate: f64,
@@ -178,6 +184,7 @@ impl Voicing {
             loss_hz: loss_hz * loss_scale,
             highs_db: 6.0 * settings.highs.clamp(-1.0, 1.0),
             warmth: settings.warmth.clamp(0.0, 1.0),
+            glue: settings.glue.clamp(0.0, 1.0),
             hiss,
             flutter: settings.flutter.clamp(0.0, 1.0),
             flutter_rate,
@@ -201,6 +208,7 @@ impl Voicing {
             loss_hz,
             highs_db,
             warmth,
+            glue,
             hiss,
             flutter,
             flutter_rate,
@@ -352,6 +360,10 @@ pub struct Machine {
     peaks: [f32; 2],
     /// How loud the loud passages of the track are, before the input gain (1 is 0 VU).
     loud: f64,
+    glue: Glue,
+    /// Deepest gain reduction of the glue during the last call to [`process`](Self::process), in
+    /// decibels.
+    reduction: f32,
 }
 
 /// Below this reading (−50 VU) the track is considered silent.
@@ -414,6 +426,8 @@ impl Machine {
             mix: 1.0,
             peaks: [0.0; 2],
             loud: 0.0,
+            glue: Glue::new(sample_rate),
+            reduction: 0.0,
         };
         machine.reset();
         machine
@@ -438,6 +452,8 @@ impl Machine {
         self.voicing = None;
         self.peaks = [0.0; 2];
         self.loud = 0.0;
+        self.glue.reset();
+        self.reduction = 0.0;
     }
 
     /// Level sent to the tape on a track, on a VU scale: 1 is 0 VU (a sine at −18 dBFS).
@@ -452,6 +468,12 @@ impl Machine {
     /// and stays put during silence. 0 until something was played.
     pub fn source_level(&self) -> f32 {
         self.loud as f32
+    }
+
+    /// Deepest gain reduction of the glue during the last call to [`process`](Self::process), in
+    /// decibels (0 or less).
+    pub fn gain_reduction_db(&self) -> f32 {
+        self.reduction
     }
 
     pub fn peak(&self, track: usize) -> f32 {
@@ -487,7 +509,10 @@ impl Machine {
         let loud_down = 1.0 - (-(BLOCK as f64) / (20.0 * self.sample_rate)).exp();
         let mut delays = [0.0; BLOCK];
         let mut gains = [(0.0, 0.0, 0.0); BLOCK];
+        let mut squeeze = [1.0; BLOCK];
         self.peaks = [0.0; 2];
+        self.reduction = 0.0;
+        let tracks = self.tracks.len();
 
         let mut start = 0;
         while start < length {
@@ -504,6 +529,13 @@ impl Machine {
                 self.output_gain += (output_target - self.output_gain) * gain_step;
                 self.mix += (mix_target - self.mix) * gain_step;
                 gains[n] = (self.input_gain, self.output_gain, self.mix);
+                // The glue listens to the loudest track and treats them all alike, so that the
+                // stereo image does not move.
+                let level = channels.iter().take(tracks).fold(0.0f64, |loudest, channel| {
+                    loudest.max((channel[start + n] as f64).abs())
+                });
+                squeeze[n] = self.glue.next(level * self.input_gain / ZERO_VU, voicing.glue);
+                self.reduction = self.reduction.min(self.glue.reduction_db() as f32);
             }
 
             let latency = self.latency as f64;
@@ -514,7 +546,7 @@ impl Machine {
                     let dry = *sample as f64;
                     track.dry.push(dry);
 
-                    let mut x = dry * input_gain;
+                    let mut x = dry * input_gain * squeeze[n];
                     peak = peak.max(x.abs());
                     track.vu += (x.abs() * vu_scale - track.vu) * vu_step;
                     track.source_vu += (dry.abs() * vu_scale - track.source_vu) * vu_step;
@@ -569,6 +601,7 @@ mod tests {
     fn plain() -> Settings {
         Settings {
             warmth: 0.0,
+            glue: 0.0,
             bump: 0.0,
             flutter: 0.0,
             hiss: 0.0,
@@ -726,6 +759,42 @@ mod tests {
     }
 
     #[test]
+    fn the_glue_holds_down_a_loud_level_on_the_meter_and_on_every_track() {
+        let sample_rate = 48_000.0;
+        let glued = Settings { glue: 1.0, ..plain() };
+        // A sine 12 dB over 0 VU: 9 dB over the threshold, of which the 3:1 ratio keeps 3, and the
+        // make-up gain gives 2 back.
+        let loud = sine(sample_rate, 1_000.0, ZERO_VU * 3.981, 3.0);
+        let mut machine = Machine::new(sample_rate, 1);
+        run(&mut machine, &glued, &loud);
+        let reading = 20.0 * (machine.vu(0) as f64).log10();
+        assert!((reading - 8.0).abs() < 0.8, "{reading} VU");
+        assert!(
+            (machine.gain_reduction_db() + 6.0).abs() < 0.8,
+            "{} dB",
+            machine.gain_reduction_db()
+        );
+        // Without it the meter reads the 12 dB.
+        let mut machine = Machine::new(sample_rate, 1);
+        run(&mut machine, &plain(), &loud);
+        assert!((20.0 * (machine.vu(0) as f64).log10() - 12.0).abs() < 0.2);
+        assert_eq!(machine.gain_reduction_db(), 0.0);
+
+        // A quiet right channel goes down with a loud left one.
+        let quiet = sine(sample_rate, 700.0, ZERO_VU * 0.1, 3.0);
+        let mut machine = Machine::new(sample_rate, 2);
+        let (mut left, mut right) = (loud.clone(), quiet.clone());
+        machine.process(&glued, &mut [&mut left, &mut right]);
+        let together = level(&right, sample_rate, 700.0);
+        let mut machine = Machine::new(sample_rate, 2);
+        let (mut left, mut right) = (quiet.clone(), quiet.clone());
+        machine.process(&glued, &mut [&mut left, &mut right]);
+        let alone = level(&right, sample_rate, 700.0);
+        let difference = 20.0 * (together / alone).log10();
+        assert!((difference + 6.0).abs() < 1.0, "{difference} dB");
+    }
+
+    #[test]
     fn a_slower_tape_has_softer_highs() {
         let at = |speed| {
             let settings = Settings { speed, ..plain() };
@@ -868,6 +937,7 @@ mod tests {
                     hiss: 1.0,
                     mix: 1.0,
                     warmth: 1.0,
+                    glue: 1.0,
                 };
                 let (mut left, mut right) = (noise(scale), noise(scale));
                 machine.process(&settings, &mut [&mut left, &mut right]);

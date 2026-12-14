@@ -26,6 +26,8 @@ pub struct Preset {
     pub mix: f32,
     /// Colour of the electronics, 0 to 1.
     pub warmth: f32,
+    /// Compression of the level sent to the tape, 0 to 1.
+    pub glue: f32,
 }
 
 // One line per preset in the table below is worth the long list of arguments.
@@ -40,6 +42,7 @@ const fn preset(
     hiss: f32,
     mix: f32,
     warmth: f32,
+    glue: f32,
 ) -> Preset {
     Preset {
         input_db,
@@ -51,6 +54,7 @@ const fn preset(
         hiss,
         mix,
         warmth,
+        glue,
     }
 }
 
@@ -59,29 +63,29 @@ pub const COUNT: usize = 12;
 #[rustfmt::skip]
 pub const PRESETS: [Preset; COUNT] = [
     // The controls as they are when the plugin is first loaded.
-    preset(0.0, Speed::Medium, Formula::Classic, 0.50, 0.00, 0.15, 0.10, 1.0, 0.30),
+    preset(0.0, Speed::Medium, Formula::Classic, 0.50, 0.00, 0.15, 0.10, 1.0, 0.30, 0.20),
     // Master: light glue.
-    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25),
+    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25, 0.45),
     // Master: clean, 30 ips.
-    preset(0.0, Speed::Fast, Formula::Modern, 0.30, 0.10, 0.05, 0.00, 1.0, 0.10),
+    preset(0.0, Speed::Fast, Formula::Modern, 0.30, 0.10, 0.05, 0.00, 1.0, 0.10, 0.10),
     // 1970s warmth.
-    preset(6.0, Speed::Medium, Formula::Vintage, 0.75, -0.35, 0.25, 0.20, 1.0, 0.70),
+    preset(6.0, Speed::Medium, Formula::Vintage, 0.75, -0.35, 0.25, 0.20, 1.0, 0.70, 0.40),
     // 1980s polish.
-    preset(4.0, Speed::Fast, Formula::Classic, 0.45, 0.15, 0.08, 0.05, 1.0, 0.35),
+    preset(4.0, Speed::Fast, Formula::Classic, 0.45, 0.15, 0.08, 0.05, 1.0, 0.35, 0.35),
     // Soft acoustic.
-    preset(4.0, Speed::Medium, Formula::Classic, 0.35, -0.20, 0.12, 0.08, 1.0, 0.55),
+    preset(4.0, Speed::Medium, Formula::Classic, 0.35, -0.20, 0.12, 0.08, 1.0, 0.55, 0.30),
     // Velvet vocal.
-    preset(6.0, Speed::Medium, Formula::Classic, 0.20, -0.40, 0.08, 0.00, 1.0, 0.80),
+    preset(6.0, Speed::Medium, Formula::Classic, 0.20, -0.40, 0.08, 0.00, 1.0, 0.80, 0.30),
     // Pushed drums.
-    preset(10.0, Speed::Fast, Formula::Classic, 0.60, 0.00, 0.05, 0.00, 1.0, 0.30),
+    preset(10.0, Speed::Fast, Formula::Classic, 0.60, 0.00, 0.05, 0.00, 1.0, 0.30, 0.55),
     // Round bass.
-    preset(7.0, Speed::Medium, Formula::Vintage, 0.80, -0.30, 0.05, 0.00, 1.0, 0.60),
+    preset(7.0, Speed::Medium, Formula::Vintage, 0.80, -0.30, 0.05, 0.00, 1.0, 0.60, 0.45),
     // Parallel saturation.
-    preset(14.0, Speed::Medium, Formula::Vintage, 0.50, 0.00, 0.10, 0.00, 0.4, 0.50),
+    preset(14.0, Speed::Medium, Formula::Vintage, 0.50, 0.00, 0.10, 0.00, 0.4, 0.50, 0.70),
     // Lo-fi, 7.5 ips.
-    preset(8.0, Speed::Slow, Formula::Vintage, 0.70, -0.40, 0.60, 0.45, 1.0, 0.60),
+    preset(8.0, Speed::Slow, Formula::Vintage, 0.70, -0.40, 0.60, 0.45, 1.0, 0.60, 0.40),
     // Worn tape.
-    preset(4.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0, 0.50),
+    preset(4.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0, 0.50, 0.30),
 ];
 
 impl Preset {
@@ -96,6 +100,7 @@ impl Preset {
             && close(self.hiss, settings.hiss)
             && close(self.mix, settings.mix)
             && close(self.warmth, settings.warmth)
+            && close(self.glue, settings.glue)
     }
 }
 
@@ -117,7 +122,14 @@ mod tests {
     fn every_preset_is_within_range_and_told_apart_from_the_others() {
         for (index, preset) in PRESETS.iter().enumerate() {
             assert!((-12.0..=24.0).contains(&preset.input_db), "preset {index}");
-            for value in [preset.lows, preset.flutter, preset.hiss, preset.mix, preset.warmth] {
+            for value in [
+                preset.lows,
+                preset.flutter,
+                preset.hiss,
+                preset.mix,
+                preset.warmth,
+                preset.glue,
+            ] {
                 assert!((0.0..=1.0).contains(&value), "preset {index}");
             }
             assert!((-1.0..=1.0).contains(&preset.highs), "preset {index}");
@@ -132,6 +144,7 @@ mod tests {
                 hiss: preset.hiss as f64,
                 mix: preset.mix as f64,
                 warmth: preset.warmth as f64,
+                glue: preset.glue as f64,
             };
             // Found again whatever the levels, and never mistaken for another one.
             assert_eq!(current(&settings), Some(index));

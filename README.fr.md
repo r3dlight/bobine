@@ -24,13 +24,19 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
 - **Le réglage à l'oreille est en cours.** Le dosage des effets est parti de chiffres publiés pour
   des machines de studio. La première écoute a trouvé les presets inaudibles sur des pistes
   faibles : l'entrée se règle maintenant d'après le niveau mesuré de la piste, les presets poussent
-  davantage la bande et le réglage Chaleur a été ajouté. Cette révision n'a pas encore été écoutée.
+  davantage la bande et le réglage Chaleur a été ajouté. Le réglage Colle est venu ensuite. Rien de
+  tout cela n'a encore été écouté.
 
 ## Ce que fait le plugin
 
 Le signal suit le chemin d'une vraie machine :
 
-1. **Entrée** règle le niveau envoyé sur la bande.
+1. **Entrée** règle le niveau envoyé sur la bande. **Colle** compresse ensuite ce niveau en
+   douceur, de la même façon sur les deux canaux : un taux de 3:1 au plus, un coude doux, une
+   attaque de 3 ms qui laisse passer le tout début d'un coup, et un relâchement qui dépend du
+   programme (un coup isolé est relâché en un dixième de seconde, un passage dense est tenu environ
+   une seconde, pour que le niveau ne pompe pas). Cet étage est un choix de conception, pas un
+   phénomène qui se produit sur l'oxyde.
 2. L'égalisation d'enregistrement relève les aigus avant la bande : ils saturent donc les premiers.
    C'est ce qui adoucit cymbales et sifflantes quand on pousse une bande.
 3. **La bande.** Une bande polarisée suit la courbe de saturation douce de son oxyde, et une partie
@@ -47,7 +53,7 @@ Le signal suit le chemin d'une vraie machine :
 7. **Le souffle**, différent sur chaque canal.
 8. **Le pleurage**, identique sur les deux canaux, qui partagent le même défilement.
 
-Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur à 0 %, mesurés avec `examples/measure.rs` :
+Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur et Colle à 0 %, mesurés avec `examples/measure.rs` :
 
 | Niveau sur la bande | Gain | Harmonique 3 |
 |---|---|---|
@@ -65,6 +71,7 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur �
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
+| **Colle** | Compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Elle commence quelques décibels au-dessus de 0 VU, donc elle agit davantage quand Entrée monte. Le chiffre sous le bouton indique la réduction en décibels. |
 | **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
@@ -92,20 +99,20 @@ réglage à tout moment (vers 0 VU quand les réglages ne sont sur aucun preset)
 d'afficher le nom du preset quand Entrée bouge, et affiche « Réglage personnel » dès qu'un autre
 bouton est déplacé.
 
-| Preset | Vitesse | Bande | Niveau sur la bande | Chaleur | Graves | Aigus | Pleurage | Souffle | Mix |
-|---|---|---|---|---|---|---|---|---|---|
-| Par défaut | 15 | Classique | 0 VU | 30 % | 50 % | 0 % | 15 % | 10 % | 100 % |
-| Master : colle légère | 15 | Classique | +2 VU | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
-| Master : propre, 30 ips | 30 | Moderne | 0 VU | 10 % | 30 % | +10 % | 5 % | 0 % | 100 % |
-| Chaleur années 70 | 15 | Vintage | +6 VU | 70 % | 75 % | −35 % | 25 % | 20 % | 100 % |
-| Brillance années 80 | 30 | Classique | +4 VU | 35 % | 45 % | +15 % | 8 % | 5 % | 100 % |
-| Acoustique douce | 15 | Classique | +4 VU | 55 % | 35 % | −20 % | 12 % | 8 % | 100 % |
-| Voix veloutée | 15 | Classique | +6 VU | 80 % | 20 % | −40 % | 8 % | 0 % | 100 % |
-| Batterie poussée | 30 | Classique | +10 VU | 30 % | 60 % | 0 % | 5 % | 0 % | 100 % |
-| Basse ronde | 15 | Vintage | +7 VU | 60 % | 80 % | −30 % | 5 % | 0 % | 100 % |
-| Saturation parallèle | 15 | Vintage | +14 VU | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
-| Lo-fi, 7,5 ips | 7,5 | Vintage | +8 VU | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
-| Bande fatiguée | 7,5 | Vintage | +4 VU | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
+| Preset | Vitesse | Bande | Niveau sur la bande | Colle | Chaleur | Graves | Aigus | Pleurage | Souffle | Mix |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Par défaut | 15 | Classique | 0 VU | 20 % | 30 % | 50 % | 0 % | 15 % | 10 % | 100 % |
+| Master : colle légère | 15 | Classique | +2 VU | 45 % | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Master : propre, 30 ips | 30 | Moderne | 0 VU | 10 % | 10 % | 30 % | +10 % | 5 % | 0 % | 100 % |
+| Chaleur années 70 | 15 | Vintage | +6 VU | 40 % | 70 % | 75 % | −35 % | 25 % | 20 % | 100 % |
+| Brillance années 80 | 30 | Classique | +4 VU | 35 % | 35 % | 45 % | +15 % | 8 % | 5 % | 100 % |
+| Acoustique douce | 15 | Classique | +4 VU | 30 % | 55 % | 35 % | −20 % | 12 % | 8 % | 100 % |
+| Voix veloutée | 15 | Classique | +6 VU | 30 % | 80 % | 20 % | −40 % | 8 % | 0 % | 100 % |
+| Batterie poussée | 30 | Classique | +10 VU | 55 % | 30 % | 60 % | 0 % | 5 % | 0 % | 100 % |
+| Basse ronde | 15 | Vintage | +7 VU | 45 % | 60 % | 80 % | −30 % | 5 % | 0 % | 100 % |
+| Saturation parallèle | 15 | Vintage | +14 VU | 70 % | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
+| Lo-fi, 7,5 ips | 7,5 | Vintage | +8 VU | 40 % | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
+| Bande fatiguée | 7,5 | Vintage | +4 VU | 30 % | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
 
 Les presets sont dans `src/presets.rs` et leurs noms dans `src/i18n.rs`. Comme le reste du dosage,
 ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.

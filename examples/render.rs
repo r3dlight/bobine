@@ -133,6 +133,7 @@ fn main() {
         hiss: preset.hiss as f64,
         mix: preset.mix as f64,
         warmth: preset.warmth as f64,
+        glue: preset.glue as f64,
     };
 
     let mut machine = Machine::new(rate as f64, input.len());

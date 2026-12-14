@@ -7,6 +7,7 @@
 mod editor;
 pub mod filters;
 pub mod flutter;
+pub mod glue;
 pub mod i18n;
 pub mod machine;
 pub mod oversample;
@@ -33,6 +34,8 @@ pub struct Meters {
     /// How loud the loud passages of the track are, before the input gain; 1 is 0 VU, 0 until
     /// something was played.
     pub source: AtomicF32,
+    /// Gain reduction of the glue during the last block, in decibels (0 or less).
+    pub reduction: AtomicF32,
 }
 
 pub struct Bobine {
@@ -116,6 +119,8 @@ pub struct BobineParams {
     pub mix: FloatParam,
     #[id = "warmth"]
     pub warmth: FloatParam,
+    #[id = "glue"]
+    pub glue: FloatParam,
 }
 
 fn decibels(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
@@ -159,6 +164,7 @@ impl Default for BobineParams {
             hiss: percent("Hiss", defaults.hiss as f32, 0.0),
             mix: percent("Mix", defaults.mix as f32, 0.0),
             warmth: percent("Warmth", defaults.warmth as f32, 0.0),
+            glue: percent("Glue", defaults.glue as f32, 0.0),
         }
     }
 }
@@ -187,6 +193,7 @@ impl BobineParams {
             hiss: self.hiss.value() as f64,
             mix: self.mix.value() as f64,
             warmth: self.warmth.value() as f64,
+            glue: self.glue.value() as f64,
         }
     }
 }
@@ -274,6 +281,9 @@ impl Plugin for Bobine {
             }
         }
         self.meters.source.store(self.machine.source_level(), Ordering::Relaxed);
+        self.meters
+            .reduction
+            .store(self.machine.gain_reduction_db(), Ordering::Relaxed);
         self.meters
             .rolling
             .store(context.transport().playing || sounding, Ordering::Relaxed);

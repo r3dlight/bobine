@@ -231,6 +231,7 @@ fn apply_preset(setter: &ParamSetter, params: &BobineParams, meters: &Meters, pr
     set(setter, &params.hiss, preset.hiss);
     set(setter, &params.mix, preset.mix);
     set(setter, &params.warmth, preset.warmth);
+    set(setter, &params.glue, preset.glue);
 }
 
 /// A small arrow button; `forward` points it to the right.
@@ -846,7 +847,7 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     let text = state.text;
     let params = state.params.clone();
 
-    let column = Rect::from_min_size(rect.min + vec2(28.0, 0.0), vec2(204.0, rect.height()));
+    let column = Rect::from_min_size(rect.min + vec2(28.0, 0.0), vec2(178.0, rect.height()));
     let speed_rect = Rect::from_min_size(column.min + vec2(0.0, 56.0), vec2(column.width(), 32.0));
     selector(
         ui,
@@ -869,11 +870,11 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     );
 
     let y = rect.top() + 108.0;
-    let first = rect.left() + 300.0;
-    let spacing = 80.0;
+    let first = rect.left() + 272.0;
+    let spacing = 75.0;
     let x = |index: usize| first + index as f32 * spacing;
     // Light lines between the groups: level in, tone, tape defects, level out.
-    for index in [0usize, 1, 4, 6] {
+    for index in [0usize, 2, 5, 7] {
         let line = if index == 0 {
             x(0) - spacing * 0.5 - 6.0
         } else {
@@ -925,21 +926,33 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         setter.set_parameter(&params.input, level);
         setter.end_set_parameter(&params.input);
     }
+    knob(ui, setter, &params.glue, pos2(x(1), y), text.glue, text.glue_tip, false);
+    // Under it, how much the glue is bringing the level down.
+    let reduction = state.meters.reduction.load(Ordering::Relaxed);
+    if reduction < -0.2 {
+        ui.painter().text(
+            pos2(x(1), y + 78.0),
+            Align2::CENTER_CENTER,
+            format!("−{:.1} dB", -reduction),
+            FontId::proportional(11.5),
+            AMBER,
+        );
+    }
     knob(
         ui,
         setter,
         &params.warmth,
-        pos2(x(1), y),
+        pos2(x(2), y),
         text.warmth,
         text.warmth_tip,
         false,
     );
-    knob(ui, setter, &params.lows, pos2(x(2), y), text.lows, text.lows_tip, false);
+    knob(ui, setter, &params.lows, pos2(x(3), y), text.lows, text.lows_tip, false);
     knob(
         ui,
         setter,
         &params.highs,
-        pos2(x(3), y),
+        pos2(x(4), y),
         text.highs,
         text.highs_tip,
         true,
@@ -948,17 +961,17 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         ui,
         setter,
         &params.flutter,
-        pos2(x(4), y),
+        pos2(x(5), y),
         text.flutter,
         text.flutter_tip,
         false,
     );
-    knob(ui, setter, &params.hiss, pos2(x(5), y), text.hiss, text.hiss_tip, false);
-    knob(ui, setter, &params.mix, pos2(x(6), y), text.mix, text.mix_tip, false);
+    knob(ui, setter, &params.hiss, pos2(x(6), y), text.hiss, text.hiss_tip, false);
+    knob(ui, setter, &params.mix, pos2(x(7), y), text.mix, text.mix_tip, false);
     let output_tip = if params.link.value() {
         text.output_linked_tip
     } else {
         text.output_tip
     };
-    knob(ui, setter, &params.output, pos2(x(7), y), text.output, output_tip, true);
+    knob(ui, setter, &params.output, pos2(x(8), y), text.output, output_tip, true);
 }

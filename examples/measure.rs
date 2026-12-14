@@ -39,6 +39,7 @@ fn main() {
         .unwrap_or(48_000.0);
     let clean = Settings {
         warmth: 0.0,
+        glue: 0.0,
         flutter: 0.0,
         hiss: 0.0,
         ..Settings::default()
