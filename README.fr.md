@@ -56,7 +56,7 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips, mesurés avec
 
 | Réglage | Effet |
 |---|---|
-| **Entrée** | Niveau envoyé sur la bande, de −12 à +24 dB. Les vumètres l'affichent : autour de 0 VU pour une couleur légère, +3 et plus pour saturer. Le voyant d'un vumètre s'allume 9 dB au-dessus de 0 VU. |
+| **Entrée** | Niveau envoyé sur la bande, de −12 à +24 dB. Les vumètres l'affichent : autour de 0 VU pour une couleur légère, +3 et plus pour saturer. Le voyant d'un vumètre s'allume 9 dB au-dessus de 0 VU. **Si les aiguilles restent à gauche, la bande ne fait presque rien** : montez Entrée, ou cliquez sur **Auto**. |
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
@@ -74,17 +74,24 @@ sont automatisables par l'hôte.
 ### Presets
 
 Le menu du haut propose des réglages tout faits, et les flèches à côté les font défiler. Un preset
-ne touche ni à **Sortie** ni à **Niveau lié**. Son niveau d'entrée n'est qu'un point de départ,
-puisque le niveau envoyé sur la bande dépend du volume de la piste : ajustez **Entrée** d'après les
-vumètres. Le menu continue d'afficher le nom du preset pendant ce réglage, et affiche « Réglage
-personnel » dès qu'un autre bouton est déplacé.
+ne touche ni à **Sortie** ni à **Niveau lié**.
 
-| Preset | Vitesse | Bande | Entrée | Graves | Aigus | Pleurage | Souffle | Mix |
+Le niveau envoyé sur la bande dépend du volume de la piste : un preset ne porte donc pas de gain
+d'entrée fixe. Le plugin mesure le niveau de ce qui est joué, avant le gain d'entrée, et un preset
+règle **Entrée** pour que les passages forts atteignent le niveau donné dans sa colonne « Niveau
+sur la bande ». **Lancez la lecture quelques secondes sur un passage fort avant de choisir un
+preset** ; tant que rien n'a été mesuré, le chiffre sert de gain en décibels, ce qui n'est juste
+que pour une piste autour de 0 VU (−18 dBFS). Le bouton **Auto**, sous le bouton Entrée, refait ce
+réglage à tout moment (vers 0 VU quand les réglages ne sont sur aucun preset). Le menu continue
+d'afficher le nom du preset quand Entrée bouge, et affiche « Réglage personnel » dès qu'un autre
+bouton est déplacé.
+
+| Preset | Vitesse | Bande | Niveau sur la bande | Graves | Aigus | Pleurage | Souffle | Mix |
 |---|---|---|---|---|---|---|---|---|
 | Par défaut | 15 | Classique | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
 | Master : colle légère | 15 | Classique | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
 | Master : propre, 30 ips | 30 | Moderne | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
-| Chaleur années 70 | 15 | Vintage | +3 dB | 60 % | −20 % | 20 % | 20 % | 100 % |
+| Chaleur années 70 | 15 | Vintage | +4 dB | 75 % | −35 % | 25 % | 20 % | 100 % |
 | Brillance années 80 | 30 | Classique | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
 | Acoustique douce | 15 | Classique | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
 | Voix veloutée | 15 | Classique | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
@@ -139,6 +146,7 @@ le scan des plugins.
 ```sh
 cargo test --lib                              # les tests
 cargo run --release --example measure 48000   # réponse, distorsion, bruit et charge processeur
+cargo run --release --example render -- prise.wav 3 [entrée dB] [sortie.wav]   # un preset sur une prise
 BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   # l'interface seule
 ```
 

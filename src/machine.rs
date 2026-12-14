@@ -286,6 +286,8 @@ struct Track {
     dry: DelayLine,
     /// Level sent to the tape, as a VU meter would show it (1 is 0 VU).
     vu: f64,
+    /// The same reading before the input gain: how loud the track itself is.
+    source_vu: f64,
 }
 
 impl Track {
@@ -306,6 +308,7 @@ impl Track {
         self.flutter.reset();
         self.dry.reset();
         self.vu = 0.0;
+        self.source_vu = 0.0;
     }
 }
 
@@ -323,7 +326,12 @@ pub struct Machine {
     /// Highest level sent to the tape during the last call to [`process`](Self::process), per track
     /// (1 is full scale).
     peaks: [f32; 2],
+    /// How loud the loud passages of the track are, before the input gain (1 is 0 VU).
+    loud: f64,
 }
+
+/// Below this reading (−50 VU) the track is considered silent.
+pub const SILENCE: f64 = 0.003;
 
 pub fn db_to_gain(db: f64) -> f64 {
     10f64.powf(db / 20.0)
@@ -363,6 +371,7 @@ impl Machine {
                     flutter: DelayLine::new(2 * flutter_delay),
                     dry: DelayLine::new(latency),
                     vu: 0.0,
+                    source_vu: 0.0,
                 }
             })
             .collect();
@@ -378,6 +387,7 @@ impl Machine {
             output_gain: 1.0,
             mix: 1.0,
             peaks: [0.0; 2],
+            loud: 0.0,
         };
         machine.reset();
         machine
@@ -401,6 +411,7 @@ impl Machine {
         self.transport.reset();
         self.voicing = None;
         self.peaks = [0.0; 2];
+        self.loud = 0.0;
     }
 
     /// Level sent to the tape on a track, on a VU scale: 1 is 0 VU (a sine at −18 dBFS).
@@ -410,6 +421,13 @@ impl Machine {
 
     /// Highest level sent to the tape on a track during the last call to
     /// [`process`](Self::process); 1 is full scale.
+    /// Level of the loud passages of the track itself, before the input gain, on a VU scale (1 is
+    /// 0 VU). It follows a louder passage within a couple of seconds, comes down slowly afterwards
+    /// and stays put during silence. 0 until something was played.
+    pub fn source_level(&self) -> f32 {
+        self.loud as f32
+    }
+
     pub fn peak(&self, track: usize) -> f32 {
         self.peaks.get(track).copied().unwrap_or(0.0)
     }
@@ -438,6 +456,9 @@ impl Machine {
         // A VU meter averages the rectified signal and takes 300 ms to settle.
         let vu_step = 1.0 - (-1.0 / (0.065 * self.sample_rate)).exp();
         let vu_scale = std::f64::consts::FRAC_PI_2 / ZERO_VU;
+        // The loud passages: up in 2 s, down in 20 s, block by block.
+        let loud_up = 1.0 - (-(BLOCK as f64) / (2.0 * self.sample_rate)).exp();
+        let loud_down = 1.0 - (-(BLOCK as f64) / (20.0 * self.sample_rate)).exp();
         let mut delays = [0.0; BLOCK];
         let mut gains = [(0.0, 0.0, 0.0); BLOCK];
         self.peaks = [0.0; 2];
@@ -470,6 +491,7 @@ impl Machine {
                     let mut x = dry * input_gain;
                     peak = peak.max(x.abs());
                     track.vu += (x.abs() * vu_scale - track.vu) * vu_step;
+                    track.source_vu += (dry.abs() * vu_scale - track.source_vu) * vu_step;
 
                     x = track.record.process(&curves.record, x);
                     let (tape, loss) = (&mut track.tape, &mut track.loss);
@@ -494,6 +516,15 @@ impl Machine {
                 if let Some(slot) = self.peaks.get_mut(index) {
                     *slot = peak as f32;
                 }
+            }
+            let source = self
+                .tracks
+                .iter()
+                .fold(0.0f64, |loudest, track| loudest.max(track.source_vu));
+            if source > self.loud {
+                self.loud += (source - self.loud) * loud_up;
+            } else if source > SILENCE {
+                self.loud += (source - self.loud) * loud_down;
             }
             start = end;
         }
@@ -737,6 +768,25 @@ mod tests {
         let mut machine = Machine::new(sample_rate, 1);
         run(&mut machine, &louder, &sine(sample_rate, 1_000.0, ZERO_VU, 1.0));
         assert!((20.0 * (machine.vu(0) as f64).log10() - 6.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn the_level_of_the_track_is_measured_before_the_input_gain_and_kept_through_silence() {
+        let sample_rate = 48_000.0;
+        // A track at −12 VU, with the input pushed: the reading is that of the track.
+        let pushed = Settings {
+            input_db: 15.0,
+            ..plain()
+        };
+        let mut machine = Machine::new(sample_rate, 1);
+        assert_eq!(machine.source_level(), 0.0);
+        run(&mut machine, &pushed, &sine(sample_rate, 1_000.0, ZERO_VU * 0.25, 10.0));
+        let level = 20.0 * (machine.source_level() as f64).log10();
+        assert!((level + 12.0).abs() < 0.5, "{level} VU");
+        // A minute of silence changes nothing.
+        run(&mut machine, &pushed, &vec![0.0; 48_000 * 60]);
+        let after = 20.0 * (machine.source_level() as f64).log10();
+        assert!((after - level).abs() < 0.3, "{after} VU");
     }
 
     #[test]

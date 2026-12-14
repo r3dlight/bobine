@@ -1,9 +1,10 @@
 //! Ready-made settings, offered in the menu at the top of the interface.
 //!
 //! A preset sets everything that shapes the sound. It leaves the output level and the gain link
-//! alone, and its input level is only a starting point: how hard the tape is driven depends on how
-//! loud the track is, so the input is meant to be trimmed with an eye on the meters. That is why a
-//! preset is still recognised after the input was changed.
+//! alone. Its input level is the level its loud passages should reach on the tape, in VU: how hard
+//! the tape is driven depends on how loud the track is, so the interface sets the input gain from
+//! the level it measured on the track, and only falls back on the figure as a gain when nothing was
+//! played yet. That is also why a preset is still recognised after the input was changed.
 //!
 //! The names are in [`crate::i18n::Strings::presets`], in the same order.
 
@@ -11,6 +12,8 @@ use crate::machine::{Formula, Settings, Speed};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preset {
+    /// Level the loud passages should reach on the tape, in VU. Also the input gain, in decibels,
+    /// for a track whose loud passages are at 0 VU.
     pub input_db: f32,
     pub speed: Speed,
     pub formula: Formula,
@@ -58,7 +61,7 @@ pub const PRESETS: [Preset; COUNT] = [
     // Master: clean, 30 ips.
     preset(0.0, Speed::Fast, Formula::Modern, 0.30, 0.10, 0.05, 0.00, 1.0),
     // 1970s warmth.
-    preset(3.0, Speed::Medium, Formula::Vintage, 0.60, -0.20, 0.20, 0.20, 1.0),
+    preset(4.0, Speed::Medium, Formula::Vintage, 0.75, -0.35, 0.25, 0.20, 1.0),
     // 1980s polish.
     preset(2.0, Speed::Fast, Formula::Classic, 0.45, 0.15, 0.08, 0.05, 1.0),
     // Soft acoustic.

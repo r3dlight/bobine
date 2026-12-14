@@ -54,7 +54,7 @@ Figures for the reference tape ("Classic") at 15 ips, measured with `examples/me
 
 | Control | Effect |
 |---|---|
-| **Input** | Level sent to the tape, −12 to +24 dB. The meters show it: around 0 VU for a light colour, +3 and above to saturate. The lamp of a meter lights up 9 dB above 0 VU. |
+| **Input** | Level sent to the tape, −12 to +24 dB. The meters show it: around 0 VU for a light colour, +3 and above to saturate. The lamp of a meter lights up 9 dB above 0 VU. **If the needles stay to the left, the tape does almost nothing**: raise Input, or click **Auto**. |
 | **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
@@ -71,17 +71,23 @@ value; the mouse wheel moves step by step. Every control can be automated by the
 ### Presets
 
 The menu at the top offers ready-made settings, and the arrows beside it step through them. A
-preset leaves **Output** and **Gain link** alone. Its input level is only a starting point, since
-how hard the tape is driven depends on how loud the track is: trim **Input** with an eye on the
-meters. The menu keeps showing the name of the preset while you do, and shows "Custom" as soon as
-another control is moved.
+preset leaves **Output** and **Gain link** alone.
 
-| Preset | Speed | Tape | Input | Lows | Highs | Wow | Hiss | Mix |
+How hard the tape is driven depends on how loud the track is, so a preset does not carry a fixed
+input gain. The plugin measures the level of what is played, before the input gain, and a preset
+sets **Input** so that the loud passages reach the level given in its "Tape level" column. **Play
+a loud passage for a few seconds before choosing a preset**; with nothing measured yet, the figure
+is used as a gain in decibels, which is only right for a track around 0 VU (−18 dBFS). The **Auto**
+button under the Input knob does the same adjustment again at any time (towards 0 VU when the
+controls are on no preset). The menu keeps showing the name of the preset when Input moves, and
+shows "Custom" as soon as another control does.
+
+| Preset | Speed | Tape | Tape level | Lows | Highs | Wow | Hiss | Mix |
 |---|---|---|---|---|---|---|---|---|
 | Default | 15 | Classic | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
 | Master: light glue | 15 | Classic | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
 | Master: clean, 30 ips | 30 | Modern | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
-| 1970s warmth | 15 | Vintage | +3 dB | 60 % | −20 % | 20 % | 20 % | 100 % |
+| 1970s warmth | 15 | Vintage | +4 dB | 75 % | −35 % | 25 % | 20 % | 100 % |
 | 1980s polish | 30 | Classic | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
 | Soft acoustic | 15 | Classic | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
 | Velvet vocal | 15 | Classic | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
@@ -135,6 +141,7 @@ plugins.
 ```sh
 cargo test --lib                              # the tests
 cargo run --release --example measure 48000   # response, distortion, noise and processor use
+cargo run --release --example render -- take.wav 3 [input dB] [out.wav]   # a preset on a recording
 BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   # the interface alone
 ```
 

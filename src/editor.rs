@@ -1,7 +1,7 @@
 //! Interface: the deck (reels, VU meters, heads) above the controls.
 
 use crate::i18n::{Lang, Strings};
-use crate::machine::ZERO_VU;
+use crate::machine::{SILENCE, ZERO_VU};
 use crate::presets::{self, Preset, PRESETS};
 use crate::{BobineParams, Meters};
 use nih_plug::prelude::{Editor, Enum, EnumParam, Param, ParamSetter};
@@ -206,15 +206,23 @@ fn header(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Rect
     }
 }
 
+/// Input gain, in decibels, that brings the loud passages of the track to `target` VU on the tape.
+/// `None` until the audio thread has measured the track.
+fn input_for(meters: &Meters, target: f32) -> Option<f32> {
+    let source = meters.source.load(Ordering::Relaxed);
+    (source as f64 > SILENCE).then(|| (target - 20.0 * source.log10()).clamp(-12.0, 24.0))
+}
+
 /// Puts the controls where a preset wants them. The output level and the gain link stay as they
-/// are.
-fn apply_preset(setter: &ParamSetter, params: &BobineParams, preset: &Preset) {
+/// are. The input follows the level measured on the track, if there is one.
+fn apply_preset(setter: &ParamSetter, params: &BobineParams, meters: &Meters, preset: &Preset) {
     fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
         setter.begin_set_parameter(param);
         setter.set_parameter(param, value);
         setter.end_set_parameter(param);
     }
-    set(setter, &params.input, preset.input_db);
+    let input = input_for(meters, preset.input_db).unwrap_or(preset.input_db);
+    set(setter, &params.input, input);
     set(setter, &params.speed, preset.speed.into());
     set(setter, &params.formula, preset.formula.into());
     set(setter, &params.lows, preset.lows);
@@ -331,7 +339,7 @@ fn preset_menu(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, origi
     });
 
     if let Some(index) = chosen {
-        apply_preset(setter, &params, &PRESETS[index]);
+        apply_preset(setter, &params, &state.meters, &PRESETS[index]);
     }
 }
 
@@ -884,6 +892,38 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         text.input_tip,
         true,
     );
+    // Under it, the button that sets it from the level of the track.
+    let target = presets::current(&params.settings()).map_or(0.0, |index| PRESETS[index].input_db);
+    let level = input_for(&state.meters, target);
+    let auto_rect = Rect::from_center_size(pos2(x(0), y + 78.0), vec2(48.0, 20.0));
+    let response = ui.interact(auto_rect, ui.id().with("auto input"), Sense::click());
+    let fill = match (level.is_some(), response.hovered()) {
+        (true, true) => BUTTON_HOVER,
+        (true, false) => BUTTON,
+        (false, _) => Color32::from_rgb(46, 42, 38),
+    };
+    ui.painter().rect_filled(auto_rect, 10.0, fill);
+    ui.painter().text(
+        auto_rect.center(),
+        Align2::CENTER_CENTER,
+        text.auto,
+        FontId::proportional(11.5),
+        if level.is_some() {
+            TEXT
+        } else {
+            mix(TEXT_DIM, FACE, 0.4)
+        },
+    );
+    let response = response.on_hover_text(if level.is_some() {
+        text.auto_tip
+    } else {
+        text.auto_waiting_tip
+    });
+    if let (Some(level), true) = (level, response.clicked()) {
+        setter.begin_set_parameter(&params.input);
+        setter.set_parameter(&params.input, level);
+        setter.end_set_parameter(&params.input);
+    }
     knob(ui, setter, &params.lows, pos2(x(1), y), text.lows, text.lows_tip, false);
     knob(
         ui,

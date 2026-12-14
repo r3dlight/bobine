@@ -30,6 +30,9 @@ pub struct Meters {
     pub mono: AtomicBool,
     /// Whether the host is playing, or sound is coming in.
     pub rolling: AtomicBool,
+    /// How loud the loud passages of the track are, before the input gain; 1 is 0 VU, 0 until
+    /// something was played.
+    pub source: AtomicF32,
 }
 
 pub struct Bobine {
@@ -266,6 +269,7 @@ impl Plugin for Bobine {
                 self.meters.peak[track].store(peak, Ordering::Relaxed);
             }
         }
+        self.meters.source.store(self.machine.source_level(), Ordering::Relaxed);
         self.meters
             .rolling
             .store(context.transport().playing || sounding, Ordering::Relaxed);
