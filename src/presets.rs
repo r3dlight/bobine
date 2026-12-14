@@ -24,6 +24,8 @@ pub struct Preset {
     pub flutter: f32,
     pub hiss: f32,
     pub mix: f32,
+    /// Colour of the electronics, 0 to 1.
+    pub warmth: f32,
 }
 
 // One line per preset in the table below is worth the long list of arguments.
@@ -37,6 +39,7 @@ const fn preset(
     flutter: f32,
     hiss: f32,
     mix: f32,
+    warmth: f32,
 ) -> Preset {
     Preset {
         input_db,
@@ -47,6 +50,7 @@ const fn preset(
         flutter,
         hiss,
         mix,
+        warmth,
     }
 }
 
@@ -55,29 +59,29 @@ pub const COUNT: usize = 12;
 #[rustfmt::skip]
 pub const PRESETS: [Preset; COUNT] = [
     // The controls as they are when the plugin is first loaded.
-    preset(0.0, Speed::Medium, Formula::Classic, 0.50, 0.00, 0.15, 0.10, 1.0),
+    preset(0.0, Speed::Medium, Formula::Classic, 0.50, 0.00, 0.15, 0.10, 1.0, 0.30),
     // Master: light glue.
-    preset(0.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0),
+    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25),
     // Master: clean, 30 ips.
-    preset(0.0, Speed::Fast, Formula::Modern, 0.30, 0.10, 0.05, 0.00, 1.0),
+    preset(0.0, Speed::Fast, Formula::Modern, 0.30, 0.10, 0.05, 0.00, 1.0, 0.10),
     // 1970s warmth.
-    preset(4.0, Speed::Medium, Formula::Vintage, 0.75, -0.35, 0.25, 0.20, 1.0),
+    preset(6.0, Speed::Medium, Formula::Vintage, 0.75, -0.35, 0.25, 0.20, 1.0, 0.70),
     // 1980s polish.
-    preset(2.0, Speed::Fast, Formula::Classic, 0.45, 0.15, 0.08, 0.05, 1.0),
+    preset(4.0, Speed::Fast, Formula::Classic, 0.45, 0.15, 0.08, 0.05, 1.0, 0.35),
     // Soft acoustic.
-    preset(1.0, Speed::Medium, Formula::Classic, 0.35, -0.10, 0.12, 0.08, 1.0),
+    preset(4.0, Speed::Medium, Formula::Classic, 0.35, -0.20, 0.12, 0.08, 1.0, 0.55),
     // Velvet vocal.
-    preset(3.0, Speed::Medium, Formula::Classic, 0.20, -0.15, 0.08, 0.00, 1.0),
+    preset(6.0, Speed::Medium, Formula::Classic, 0.20, -0.40, 0.08, 0.00, 1.0, 0.80),
     // Pushed drums.
-    preset(8.0, Speed::Fast, Formula::Classic, 0.60, 0.00, 0.05, 0.00, 1.0),
+    preset(10.0, Speed::Fast, Formula::Classic, 0.60, 0.00, 0.05, 0.00, 1.0, 0.30),
     // Round bass.
-    preset(5.0, Speed::Medium, Formula::Vintage, 0.80, -0.30, 0.05, 0.00, 1.0),
+    preset(7.0, Speed::Medium, Formula::Vintage, 0.80, -0.30, 0.05, 0.00, 1.0, 0.60),
     // Parallel saturation.
-    preset(14.0, Speed::Medium, Formula::Vintage, 0.50, 0.00, 0.10, 0.00, 0.4),
+    preset(14.0, Speed::Medium, Formula::Vintage, 0.50, 0.00, 0.10, 0.00, 0.4, 0.50),
     // Lo-fi, 7.5 ips.
-    preset(6.0, Speed::Slow, Formula::Vintage, 0.70, -0.40, 0.60, 0.45, 1.0),
+    preset(8.0, Speed::Slow, Formula::Vintage, 0.70, -0.40, 0.60, 0.45, 1.0, 0.60),
     // Worn tape.
-    preset(2.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0),
+    preset(4.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0, 0.50),
 ];
 
 impl Preset {
@@ -91,6 +95,7 @@ impl Preset {
             && close(self.flutter, settings.flutter)
             && close(self.hiss, settings.hiss)
             && close(self.mix, settings.mix)
+            && close(self.warmth, settings.warmth)
     }
 }
 
@@ -112,7 +117,7 @@ mod tests {
     fn every_preset_is_within_range_and_told_apart_from_the_others() {
         for (index, preset) in PRESETS.iter().enumerate() {
             assert!((-12.0..=24.0).contains(&preset.input_db), "preset {index}");
-            for value in [preset.lows, preset.flutter, preset.hiss, preset.mix] {
+            for value in [preset.lows, preset.flutter, preset.hiss, preset.mix, preset.warmth] {
                 assert!((0.0..=1.0).contains(&value), "preset {index}");
             }
             assert!((-1.0..=1.0).contains(&preset.highs), "preset {index}");
@@ -126,6 +131,7 @@ mod tests {
                 flutter: preset.flutter as f64,
                 hiss: preset.hiss as f64,
                 mix: preset.mix as f64,
+                warmth: preset.warmth as f64,
             };
             // Found again whatever the levels, and never mistaken for another one.
             assert_eq!(current(&settings), Some(index));

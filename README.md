@@ -19,9 +19,11 @@ Bobine is new. What has been verified so far:
   the input level, frequency response at each speed, hiss level, wow and flutter depth, alignment of
   the dry signal, behaviour at 44.1, 48, 96 and 192 kHz, extreme settings.
 - By hand: the interface, in the standalone binary.
-- **Not yet:** listening in a host. The voicing (how much of each effect the controls give) was set
-  from figures published for studio machines, not by ear against a real one or against another
-  emulation. Expect it to be adjusted.
+- In Bitwig Studio on Linux (CLAP): the plugin loads, on several tracks at once.
+- **Still being tuned by ear.** The voicing (how much of each effect the controls give) started from
+  figures published for studio machines. The first listening found the presets inaudible on quiet
+  tracks: the input is now set from the measured level of the track, the presets drive the tape
+  harder and the Warmth control was added. That revision has not been listened to yet.
 
 ## What it does
 
@@ -35,12 +37,15 @@ The signal follows the path of a real machine:
    third harmonic, a little second, and a compression that sets in gradually. This stage runs at
    176.4 kHz or more, so that the harmonics do not fold back into the audio band.
 4. The playback equalisation undoes step 2.
-5. **The playback head** rolls off the extreme highs, raises a bump in the lows and lets the lowest
+5. **The playback amplifier** (Warmth) fills the low mids, softens the top and, by shifting the
+   working point of the tape, adds even harmonics. On a voice or a guitar this is what is heard
+   first: the head bump sits too low to touch them.
+6. **The playback head** rolls off the extreme highs, raises a bump in the lows and lets the lowest
    octave fade. All three move with the tape speed.
-6. **Hiss**, different on each channel.
-7. **Wow and flutter**, the same on both channels, as they share the transport.
+7. **Hiss**, different on each channel.
+8. **Wow and flutter**, the same on both channels, as they share the transport.
 
-Figures for the reference tape ("Classic") at 15 ips, measured with `examples/measure.rs`:
+Figures for the reference tape ("Classic") at 15 ips with Warmth at 0 %, measured with `examples/measure.rs`:
 
 | Level on the tape | Gain | Third harmonic |
 |---|---|---|
@@ -58,6 +63,7 @@ Figures for the reference tape ("Classic") at 15 ips, measured with `examples/me
 | **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
+| **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
 | **Wow** | Wow and flutter. At 100 % the speed wanders by about 0.3 %; 15 % is a machine in good order. |
@@ -82,20 +88,20 @@ button under the Input knob does the same adjustment again at any time (towards 
 controls are on no preset). The menu keeps showing the name of the preset when Input moves, and
 shows "Custom" as soon as another control does.
 
-| Preset | Speed | Tape | Tape level | Lows | Highs | Wow | Hiss | Mix |
-|---|---|---|---|---|---|---|---|---|
-| Default | 15 | Classic | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
-| Master: light glue | 15 | Classic | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
-| Master: clean, 30 ips | 30 | Modern | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
-| 1970s warmth | 15 | Vintage | +4 dB | 75 % | −35 % | 25 % | 20 % | 100 % |
-| 1980s polish | 30 | Classic | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
-| Soft acoustic | 15 | Classic | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
-| Velvet vocal | 15 | Classic | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
-| Pushed drums | 30 | Classic | +8 dB | 60 % | 0 % | 5 % | 0 % | 100 % |
-| Round bass | 15 | Vintage | +5 dB | 80 % | −30 % | 5 % | 0 % | 100 % |
-| Parallel saturation | 15 | Vintage | +14 dB | 50 % | 0 % | 10 % | 0 % | 40 % |
-| Lo-fi, 7.5 ips | 7.5 | Vintage | +6 dB | 70 % | −40 % | 60 % | 45 % | 100 % |
-| Worn tape | 7.5 | Vintage | +2 dB | 50 % | −60 % | 85 % | 30 % | 100 % |
+| Preset | Speed | Tape | Tape level | Warmth | Lows | Highs | Wow | Hiss | Mix |
+|---|---|---|---|---|---|---|---|---|---|
+| Default | 15 | Classic | 0 VU | 30 % | 50 % | 0 % | 15 % | 10 % | 100 % |
+| Master: light glue | 15 | Classic | +2 VU | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Master: clean, 30 ips | 30 | Modern | 0 VU | 10 % | 30 % | +10 % | 5 % | 0 % | 100 % |
+| 1970s warmth | 15 | Vintage | +6 VU | 70 % | 75 % | −35 % | 25 % | 20 % | 100 % |
+| 1980s polish | 30 | Classic | +4 VU | 35 % | 45 % | +15 % | 8 % | 5 % | 100 % |
+| Soft acoustic | 15 | Classic | +4 VU | 55 % | 35 % | −20 % | 12 % | 8 % | 100 % |
+| Velvet vocal | 15 | Classic | +6 VU | 80 % | 20 % | −40 % | 8 % | 0 % | 100 % |
+| Pushed drums | 30 | Classic | +10 VU | 30 % | 60 % | 0 % | 5 % | 0 % | 100 % |
+| Round bass | 15 | Vintage | +7 VU | 60 % | 80 % | −30 % | 5 % | 0 % | 100 % |
+| Parallel saturation | 15 | Vintage | +14 VU | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
+| Lo-fi, 7.5 ips | 7.5 | Vintage | +8 VU | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
+| Worn tape | 7.5 | Vintage | +4 VU | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
 
 The presets are in `src/presets.rs` and their names in `src/i18n.rs`. Like the rest of the voicing,
 they were set from figures and have not been tuned by ear yet.

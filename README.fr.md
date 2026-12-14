@@ -20,9 +20,11 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
   pleurage, alignement du signal d'origine, comportement à 44,1, 48, 96 et 192 kHz, réglages
   extrêmes.
 - À la main : l'interface, dans le binaire autonome.
-- **Pas encore :** l'écoute dans un hôte. Le dosage des effets a été fixé d'après des chiffres
-  publiés pour des machines de studio, pas à l'oreille face à une vraie machine ni face à une autre
-  émulation. Il faut s'attendre à le retoucher.
+- Dans Bitwig Studio sous Linux (CLAP) : le plugin se charge, sur plusieurs pistes à la fois.
+- **Le réglage à l'oreille est en cours.** Le dosage des effets est parti de chiffres publiés pour
+  des machines de studio. La première écoute a trouvé les presets inaudibles sur des pistes
+  faibles : l'entrée se règle maintenant d'après le niveau mesuré de la piste, les presets poussent
+  davantage la bande et le réglage Chaleur a été ajouté. Cette révision n'a pas encore été écoutée.
 
 ## Ce que fait le plugin
 
@@ -37,12 +39,15 @@ Le signal suit le chemin d'une vraie machine :
    progressivement. Cet étage tourne à 176,4 kHz ou plus, pour que les harmoniques ne se replient
    pas dans la bande audio.
 4. L'égalisation de lecture défait l'étape 2.
-5. **La tête de lecture** atténue l'extrême aigu, fait une bosse dans le grave et laisse s'éteindre
+5. **L'amplificateur de lecture** (Chaleur) remplit le bas-médium, adoucit le haut et, en décalant
+   le point de fonctionnement de la bande, ajoute des harmoniques pairs. Sur une voix ou une
+   guitare, c'est ce qui s'entend en premier : la bosse de grave est trop basse pour les toucher.
+6. **La tête de lecture** atténue l'extrême aigu, fait une bosse dans le grave et laisse s'éteindre
    l'octave la plus basse. Les trois se déplacent avec la vitesse de la bande.
-6. **Le souffle**, différent sur chaque canal.
-7. **Le pleurage**, identique sur les deux canaux, qui partagent le même défilement.
+7. **Le souffle**, différent sur chaque canal.
+8. **Le pleurage**, identique sur les deux canaux, qui partagent le même défilement.
 
-Chiffres pour la bande de référence (« Classique ») à 15 ips, mesurés avec `examples/measure.rs` :
+Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur à 0 %, mesurés avec `examples/measure.rs` :
 
 | Niveau sur la bande | Gain | Harmonique 3 |
 |---|---|---|
@@ -60,6 +65,7 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips, mesurés avec
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
+| **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
 | **Pleurage** | Pleurage et scintillement. À 100 % la vitesse varie d'environ 0,3 % ; 15 % correspond à une machine en bon état. |
@@ -86,20 +92,20 @@ réglage à tout moment (vers 0 VU quand les réglages ne sont sur aucun preset)
 d'afficher le nom du preset quand Entrée bouge, et affiche « Réglage personnel » dès qu'un autre
 bouton est déplacé.
 
-| Preset | Vitesse | Bande | Niveau sur la bande | Graves | Aigus | Pleurage | Souffle | Mix |
-|---|---|---|---|---|---|---|---|---|
-| Par défaut | 15 | Classique | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
-| Master : colle légère | 15 | Classique | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
-| Master : propre, 30 ips | 30 | Moderne | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
-| Chaleur années 70 | 15 | Vintage | +4 dB | 75 % | −35 % | 25 % | 20 % | 100 % |
-| Brillance années 80 | 30 | Classique | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
-| Acoustique douce | 15 | Classique | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
-| Voix veloutée | 15 | Classique | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
-| Batterie poussée | 30 | Classique | +8 dB | 60 % | 0 % | 5 % | 0 % | 100 % |
-| Basse ronde | 15 | Vintage | +5 dB | 80 % | −30 % | 5 % | 0 % | 100 % |
-| Saturation parallèle | 15 | Vintage | +14 dB | 50 % | 0 % | 10 % | 0 % | 40 % |
-| Lo-fi, 7,5 ips | 7,5 | Vintage | +6 dB | 70 % | −40 % | 60 % | 45 % | 100 % |
-| Bande fatiguée | 7,5 | Vintage | +2 dB | 50 % | −60 % | 85 % | 30 % | 100 % |
+| Preset | Vitesse | Bande | Niveau sur la bande | Chaleur | Graves | Aigus | Pleurage | Souffle | Mix |
+|---|---|---|---|---|---|---|---|---|---|
+| Par défaut | 15 | Classique | 0 VU | 30 % | 50 % | 0 % | 15 % | 10 % | 100 % |
+| Master : colle légère | 15 | Classique | +2 VU | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Master : propre, 30 ips | 30 | Moderne | 0 VU | 10 % | 30 % | +10 % | 5 % | 0 % | 100 % |
+| Chaleur années 70 | 15 | Vintage | +6 VU | 70 % | 75 % | −35 % | 25 % | 20 % | 100 % |
+| Brillance années 80 | 30 | Classique | +4 VU | 35 % | 45 % | +15 % | 8 % | 5 % | 100 % |
+| Acoustique douce | 15 | Classique | +4 VU | 55 % | 35 % | −20 % | 12 % | 8 % | 100 % |
+| Voix veloutée | 15 | Classique | +6 VU | 80 % | 20 % | −40 % | 8 % | 0 % | 100 % |
+| Batterie poussée | 30 | Classique | +10 VU | 30 % | 60 % | 0 % | 5 % | 0 % | 100 % |
+| Basse ronde | 15 | Vintage | +7 VU | 60 % | 80 % | −30 % | 5 % | 0 % | 100 % |
+| Saturation parallèle | 15 | Vintage | +14 VU | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
+| Lo-fi, 7,5 ips | 7,5 | Vintage | +8 VU | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
+| Bande fatiguée | 7,5 | Vintage | +4 VU | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
 
 Les presets sont dans `src/presets.rs` et leurs noms dans `src/i18n.rs`. Comme le reste du dosage,
 ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.

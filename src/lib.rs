@@ -114,6 +114,8 @@ pub struct BobineParams {
     pub hiss: FloatParam,
     #[id = "mix"]
     pub mix: FloatParam,
+    #[id = "warmth"]
+    pub warmth: FloatParam,
 }
 
 fn decibels(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
@@ -156,6 +158,7 @@ impl Default for BobineParams {
             flutter: percent("Wow and flutter", defaults.flutter as f32, 0.0),
             hiss: percent("Hiss", defaults.hiss as f32, 0.0),
             mix: percent("Mix", defaults.mix as f32, 0.0),
+            warmth: percent("Warmth", defaults.warmth as f32, 0.0),
         }
     }
 }
@@ -183,6 +186,7 @@ impl BobineParams {
             flutter: self.flutter.value() as f64,
             hiss: self.hiss.value() as f64,
             mix: self.mix.value() as f64,
+            warmth: self.warmth.value() as f64,
         }
     }
 }

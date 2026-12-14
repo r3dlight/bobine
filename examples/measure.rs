@@ -38,6 +38,7 @@ fn main() {
         .and_then(|arg| arg.parse().ok())
         .unwrap_or(48_000.0);
     let clean = Settings {
+        warmth: 0.0,
         flutter: 0.0,
         hiss: 0.0,
         ..Settings::default()
@@ -47,7 +48,7 @@ fn main() {
         Machine::new(sample_rate, 2).latency()
     );
 
-    println!("\nFrequency response at -40 dBFS, default controls (dB relative to 1 kHz)");
+    println!("\nFrequency response at -40 dBFS, Lows 50 %, Highs 0 %, Warmth 0 % (dB relative to 1 kHz)");
     let frequencies = [
         20.0, 30.0, 40.0, 55.0, 80.0, 110.0, 200.0, 500.0, 1_000.0, 5_000.0, 10_000.0, 15_000.0, 18_000.0, 20_000.0,
     ];
@@ -67,7 +68,28 @@ fn main() {
         println!();
     }
 
-    println!("\n1 kHz at 15 ips against the level sent to the tape (no bump)");
+    println!("\nWhat Warmth adds at 15 ips (dB)");
+    print!("{:>10}", "Hz");
+    for frequency in frequencies {
+        print!("{frequency:>7}");
+    }
+    println!();
+    for warmth in [0.3, 0.6, 1.0] {
+        let settings = Settings { warmth, ..clean };
+        print!("{:>8.0} %", warmth * 100.0);
+        for frequency in frequencies {
+            let with = level(&tone(&settings, sample_rate, frequency, 0.01), sample_rate, frequency);
+            let without = level(&tone(&clean, sample_rate, frequency, 0.01), sample_rate, frequency);
+            print!("{:>7.1}", db(with / without));
+        }
+        let output = tone(&settings, sample_rate, 1_000.0, ZERO_VU * 2.0);
+        println!(
+            "   H2 at +6 VU: {:.2} %",
+            100.0 * level(&output, sample_rate, 2_000.0) / level(&output, sample_rate, 1_000.0)
+        );
+    }
+
+    println!("\n1 kHz at 15 ips against the level sent to the tape (no bump, no warmth)");
     println!(
         "{:>8} {:>9} {:>9} {:>9} {:>9}",
         "VU", "formula", "gain dB", "H2 %", "H3 %"

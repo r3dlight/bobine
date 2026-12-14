@@ -6,11 +6,13 @@
 //! 2. record equalisation, which lifts the highs before the tape, so that they saturate first;
 //! 3. the tape itself ([`crate::tape`]), oversampled;
 //! 4. playback equalisation, the exact opposite of step 2;
-//! 5. the playback head: a rolloff in the extreme highs (done with the tape, at its rate), a bump
+//! 5. the playback amplifier, which is where the warmth of a machine comes from as much as from
+//!    the tape: body in the low mids, softer top, and (in step 3) even harmonics;
+//! 6. the playback head: a rolloff in the extreme highs (done with the tape, at its rate), a bump
 //!    in the lows and a rolloff below it;
-//! 6. tape hiss;
-//! 7. wow and flutter ([`crate::flutter`]);
-//! 8. blend with the untouched signal (delayed by as much), then output gain.
+//! 7. tape hiss;
+//! 8. wow and flutter ([`crate::flutter`]);
+//! 9. blend with the untouched signal (delayed by as much), then output gain.
 
 use crate::filters::{Biquad, Coeffs};
 use crate::flutter::{DelayLine, Transport, BASE_DELAY_SECONDS};
@@ -76,6 +78,9 @@ pub struct Settings {
     pub hiss: f64,
     /// Share of the processed signal, 0 to 1.
     pub mix: f64,
+    /// Colour of the electronics, 0 (none) to 1: fuller low mids, softer highs, more even
+    /// harmonics.
+    pub warmth: f64,
 }
 
 impl Default for Settings {
@@ -90,9 +95,16 @@ impl Default for Settings {
             flutter: 0.15,
             hiss: 0.1,
             mix: 1.0,
+            warmth: 0.3,
         }
     }
 }
+
+/// With the warmth at 100 %: lift of the low mids and cut of the highs, in decibels, and offset
+/// added to the working point of the tape.
+const WARMTH_BODY_DB: f64 = 4.0;
+const WARMTH_TOP_DB: f64 = -3.5;
+const WARMTH_ASYMMETRY: f64 = 0.3;
 
 /// What the controls come down to. Every value glides to its target, so that turning a knob or
 /// switching the speed makes no click.
@@ -107,6 +119,7 @@ struct Voicing {
     bump_db: f64,
     loss_hz: f64,
     highs_db: f64,
+    warmth: f64,
     hiss: f64,
     flutter: f64,
     flutter_rate: f64,
@@ -156,7 +169,7 @@ impl Voicing {
         Voicing {
             drive: tape.drive,
             reversible: tape.reversible,
-            asymmetry: tape.asymmetry,
+            asymmetry: tape.asymmetry + WARMTH_ASYMMETRY * settings.warmth.clamp(0.0, 1.0),
             makeup: makeup[settings.formula as usize],
             emphasis_hz,
             emphasis_db,
@@ -164,6 +177,7 @@ impl Voicing {
             bump_db: 3.5 * settings.bump.clamp(0.0, 1.0),
             loss_hz: loss_hz * loss_scale,
             highs_db: 6.0 * settings.highs.clamp(-1.0, 1.0),
+            warmth: settings.warmth.clamp(0.0, 1.0),
             hiss,
             flutter: settings.flutter.clamp(0.0, 1.0),
             flutter_rate,
@@ -186,6 +200,7 @@ impl Voicing {
             bump_db,
             loss_hz,
             highs_db,
+            warmth,
             hiss,
             flutter,
             flutter_rate,
@@ -206,6 +221,8 @@ struct Curves {
     dip: Coeffs,
     loss: Coeffs,
     highs: Coeffs,
+    body: Coeffs,
+    top: Coeffs,
 }
 
 impl Curves {
@@ -229,6 +246,9 @@ impl Curves {
             dip: Coeffs::peak(sample_rate, 2.4 * voicing.bump_hz, 0.9, -0.28 * voicing.bump_db),
             loss: Coeffs::lowpass(tape_rate, voicing.loss_hz, 0.707),
             highs: Coeffs::high_shelf(sample_rate, 6_000.0, voicing.highs_db),
+            // A wide bell: +4 dB at 180 Hz still gives 2 dB at 80 and 400 Hz.
+            body: Coeffs::peak(sample_rate, 180.0, 0.5, WARMTH_BODY_DB * voicing.warmth),
+            top: Coeffs::high_shelf(sample_rate, 4_500.0, WARMTH_TOP_DB * voicing.warmth),
         }
     }
 }
@@ -280,6 +300,8 @@ struct Track {
     dip: Biquad,
     loss: Biquad,
     highs: Biquad,
+    body: Biquad,
+    top: Biquad,
     hiss: Hiss,
     flutter: DelayLine,
     /// The untouched signal, delayed like the processed one.
@@ -302,6 +324,8 @@ impl Track {
             &mut self.dip,
             &mut self.loss,
             &mut self.highs,
+            &mut self.body,
+            &mut self.top,
         ] {
             filter.reset();
         }
@@ -366,6 +390,8 @@ impl Machine {
                     dip: Biquad::default(),
                     loss: Biquad::default(),
                     highs: Biquad::default(),
+                    body: Biquad::default(),
+                    top: Biquad::default(),
                     // Each track has its own hiss, as on a real tape.
                     hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
                     flutter: DelayLine::new(2 * flutter_delay),
@@ -500,6 +526,8 @@ impl Machine {
                         .process(x, |v| loss.process(&curves.loss, tape.process(&curves.tape, v)));
                     x *= voicing.makeup;
                     x = track.playback.process(&curves.playback, x);
+                    x = track.body.process(&curves.body, x);
+                    x = track.top.process(&curves.top, x);
 
                     x = track.rumble.process(&curves.rumble, x);
                     x = track.bump.process(&curves.bump, x);
@@ -537,9 +565,10 @@ mod tests {
     use super::*;
     use std::f64::consts::TAU;
 
-    /// Settings with nothing but the tape: no bump, no hiss, a steady transport.
+    /// Settings with nothing but the tape: no bump, no warmth, no hiss, a steady transport.
     fn plain() -> Settings {
         Settings {
+            warmth: 0.0,
             bump: 0.0,
             flutter: 0.0,
             hiss: 0.0,
@@ -673,6 +702,27 @@ mod tests {
             assert!(at_bump > 2.0 && at_bump < 4.0, "{speed:?}: {at_bump} dB");
             assert!(far_above.abs() < 0.5, "{speed:?}: {far_above} dB");
         }
+    }
+
+    #[test]
+    fn warmth_fills_the_low_mids_softens_the_top_and_adds_a_second_harmonic() {
+        let sample_rate = 48_000.0;
+        let warm = Settings { warmth: 1.0, ..plain() };
+        let change = |frequency: f64| {
+            gain_db(&warm, sample_rate, frequency, 0.01) - gain_db(&plain(), sample_rate, frequency, 0.01)
+        };
+        let (body, middle, top) = (change(180.0), change(1_500.0), change(10_000.0));
+        assert!(body > 3.0 && body < 4.5, "180 Hz: {body} dB");
+        assert!(middle.abs() < 0.8, "1.5 kHz: {middle} dB");
+        assert!(top < -2.5 && top > -4.5, "10 kHz: {top} dB");
+
+        let second = |settings: &Settings| {
+            let mut machine = Machine::new(sample_rate, 1);
+            let output = run(&mut machine, settings, &sine(sample_rate, 1_000.0, ZERO_VU * 2.0, 1.0));
+            level(&output, sample_rate, 2_000.0) / level(&output, sample_rate, 1_000.0)
+        };
+        let (cold, hot) = (second(&plain()), second(&warm));
+        assert!(hot > 0.015 && hot > 4.0 * cold, "second harmonic {cold} then {hot}");
     }
 
     #[test]
@@ -817,6 +867,7 @@ mod tests {
                     flutter: 1.0,
                     hiss: 1.0,
                     mix: 1.0,
+                    warmth: 1.0,
                 };
                 let (mut left, mut right) = (noise(scale), noise(scale));
                 machine.process(&settings, &mut [&mut left, &mut right]);

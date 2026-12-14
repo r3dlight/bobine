@@ -230,6 +230,7 @@ fn apply_preset(setter: &ParamSetter, params: &BobineParams, meters: &Meters, pr
     set(setter, &params.flutter, preset.flutter);
     set(setter, &params.hiss, preset.hiss);
     set(setter, &params.mix, preset.mix);
+    set(setter, &params.warmth, preset.warmth);
 }
 
 /// A small arrow button; `forward` points it to the right.
@@ -868,11 +869,11 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     );
 
     let y = rect.top() + 108.0;
-    let first = rect.left() + 308.0;
-    let spacing = 91.0;
+    let first = rect.left() + 300.0;
+    let spacing = 80.0;
     let x = |index: usize| first + index as f32 * spacing;
     // Light lines between the groups: level in, tone, tape defects, level out.
-    for index in [0usize, 1, 3, 5] {
+    for index in [0usize, 1, 4, 6] {
         let line = if index == 0 {
             x(0) - spacing * 0.5 - 6.0
         } else {
@@ -924,12 +925,21 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         setter.set_parameter(&params.input, level);
         setter.end_set_parameter(&params.input);
     }
-    knob(ui, setter, &params.lows, pos2(x(1), y), text.lows, text.lows_tip, false);
+    knob(
+        ui,
+        setter,
+        &params.warmth,
+        pos2(x(1), y),
+        text.warmth,
+        text.warmth_tip,
+        false,
+    );
+    knob(ui, setter, &params.lows, pos2(x(2), y), text.lows, text.lows_tip, false);
     knob(
         ui,
         setter,
         &params.highs,
-        pos2(x(2), y),
+        pos2(x(3), y),
         text.highs,
         text.highs_tip,
         true,
@@ -938,17 +948,17 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         ui,
         setter,
         &params.flutter,
-        pos2(x(3), y),
+        pos2(x(4), y),
         text.flutter,
         text.flutter_tip,
         false,
     );
-    knob(ui, setter, &params.hiss, pos2(x(4), y), text.hiss, text.hiss_tip, false);
-    knob(ui, setter, &params.mix, pos2(x(5), y), text.mix, text.mix_tip, false);
+    knob(ui, setter, &params.hiss, pos2(x(5), y), text.hiss, text.hiss_tip, false);
+    knob(ui, setter, &params.mix, pos2(x(6), y), text.mix, text.mix_tip, false);
     let output_tip = if params.link.value() {
         text.output_linked_tip
     } else {
         text.output_tip
     };
-    knob(ui, setter, &params.output, pos2(x(6), y), text.output, output_tip, true);
+    knob(ui, setter, &params.output, pos2(x(7), y), text.output, output_tip, true);
 }
