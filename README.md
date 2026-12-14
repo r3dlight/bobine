@@ -1,0 +1,136 @@
+<img src="docs/logo.svg" alt="Bobine" width="230">
+
+# Bobine
+
+*English · [Français](README.fr.md)*
+
+A **tape machine** for Linux, as a CLAP and VST3 plugin: the saturation and gentle compression of
+the tape, the low-end bump of the playback head, softened highs, wow and flutter, hiss. It is meant
+for the master bus, a group or a single track, when a mix sounds too clean and needs the warmth of
+a 1970s or 1980s studio recorder.
+
+![The Bobine interface](docs/bobine.png)
+
+## Project status
+
+Bobine is new. What has been verified so far:
+
+- By the automated tests and by measurement (`examples/measure.rs`): level and distortion against
+  the input level, frequency response at each speed, hiss level, wow and flutter depth, alignment of
+  the dry signal, behaviour at 44.1, 48, 96 and 192 kHz, extreme settings.
+- By hand: the interface, in the standalone binary.
+- **Not yet:** listening in a host. The voicing (how much of each effect the controls give) was set
+  from figures published for studio machines, not by ear against a real one or against another
+  emulation. Expect it to be adjusted.
+
+## What it does
+
+The signal follows the path of a real machine:
+
+1. **Input** sets how hard the tape is driven.
+2. The record equalisation lifts the highs before the tape, so that they saturate first. This is
+   what softens cymbals and sibilance when a tape is pushed.
+3. **The tape.** A biased tape follows the smooth saturation curve of its oxide, and part of its
+   magnetisation lags behind (hysteresis, after the Jiles-Atherton model). The result is mostly
+   third harmonic, a little second, and a compression that sets in gradually. This stage runs at
+   176.4 kHz or more, so that the harmonics do not fold back into the audio band.
+4. The playback equalisation undoes step 2.
+5. **The playback head** rolls off the extreme highs, raises a bump in the lows and lets the lowest
+   octave fade. All three move with the tape speed.
+6. **Hiss**, different on each channel.
+7. **Wow and flutter**, the same on both channels, as they share the transport.
+
+Figures for the reference tape ("Classic") at 15 ips, measured with `examples/measure.rs`:
+
+| Level on the tape | Gain | Third harmonic |
+|---|---|---|
+| 0 VU (−18 dBFS) | 0.0 dB | 0.8 % |
+| +6 VU | −0.1 dB | 1.7 % |
+| +9 VU | −0.4 dB | 2.7 % |
+| +12 VU | −0.9 dB | 4.5 % |
+| +18 VU | −3.4 dB | 10.8 % |
+
+## Controls
+
+| Control | Effect |
+|---|---|
+| **Input** | Level sent to the tape, −12 to +24 dB. The meters show it: around 0 VU for a light colour, +3 and above to saturate. The lamp of a meter lights up 9 dB above 0 VU. |
+| **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
+| **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
+| **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
+| **Lows** | Height of the head bump, up to 3.5 dB. |
+| **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
+| **Wow** | Wow and flutter. At 100 % the speed wanders by about 0.3 %; 15 % is a machine in good order. |
+| **Hiss** | From about −96 dBFS to −56 dBFS. At 0 % it is switched off. |
+| **Mix** | Share of the processed signal. The dry signal is delayed by as much, so nothing combs. |
+| **Output** | Output level, −24 to +12 dB. |
+
+Drag a knob up or down to turn it; hold Shift for a fine setting; double-click for the default
+value; the mouse wheel moves step by step. Every control can be automated by the host.
+
+### Starting points
+
+- **Master, a light glue:** 15 ips, Classic, Input so that the needles hover around 0 VU,
+  Lows 50 %, Wow 10 to 15 %.
+- **1970s warmth:** 15 ips, Vintage, needles around +3 VU, Lows 60 %, Highs −20 %, Wow 20 %,
+  Hiss 20 %.
+- **Drums or bass, pushed:** 30 ips, Classic, needles at +6 VU and above, Lows to taste.
+- **Lo-fi:** 7.5 ips, Vintage, Wow 50 % and more.
+
+## Limits
+
+- **Latency.** The plugin reports 136 samples at 44.1 kHz, 144 at 48 kHz (3 ms), which the host
+  compensates. It is not meant for monitoring while recording.
+- **Sample rate.** The tape runs four times faster than the host up to 48 kHz, twice up to 96 kHz,
+  and at the host rate above.
+- **No model of a particular machine.** Bobine reproduces what tape machines have in common, with
+  orders of magnitude taken from studio recorders. It does not claim to match any of them.
+- No crosstalk between channels, no print-through, no noise reduction.
+
+## Compatibility
+
+Bobine is a CLAP and VST3 plugin for mono and stereo tracks. **Only Linux x86-64 has been built**;
+no host has been tried yet. X11 or XWayland is required, and OpenGL. The framework (nih-plug) also
+supports Windows and macOS, where the plugin has never been built.
+
+## Installation from source
+
+Requirements: [Rust](https://rustup.rs) and the development packages below (Debian, Ubuntu, Pop!_OS
+names).
+
+```sh
+sudo apt install build-essential pkg-config \
+    libx11-dev libx11-xcb-dev libxcursor-dev libxcb1-dev libxcb-icccm4-dev libxcb-dri2-0-dev \
+    libxkbcommon-dev libgl-dev libasound2-dev libjack-jackd2-dev
+```
+
+```sh
+cargo xtask bundle bobine --release
+cp packaging/install.sh target/bundled/ && target/bundled/install.sh        # CLAP, into ~/.clap
+# or: target/bundled/install.sh vst3                                        # VST3, into ~/.vst3
+```
+
+Install only one of the two formats, or the host will list the plugin twice, then rescan the
+plugins.
+
+## Development
+
+```sh
+cargo test --lib                              # the tests
+cargo run --release --example measure 48000   # response, distortion, noise and processor use
+BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   # the interface alone
+```
+
+The sound is in `src/machine.rs` (the signal path and the voicing tables), `src/tape.rs` (the
+magnetisation), `src/oversample.rs`, `src/flutter.rs` and `src/filters.rs`. None of them depends on
+the plugin framework. `src/lib.rs` declares the parameters and `src/editor.rs` draws the interface.
+
+## To do
+
+- Listen in Bitwig Studio on real mixes and adjust the voicing.
+- Validate the CLAP plugin with clap-validator.
+- Plugin URL and release archive.
+
+## Licence
+
+GPL-3.0-or-later, see [LICENSE](LICENSE).

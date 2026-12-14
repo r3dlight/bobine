@@ -1,0 +1,163 @@
+//! Interface texts, in French and in English.
+//!
+//! To add a language: a variant in [`Lang`], its code in `ALL`, `code()` and `strings()`, then a
+//! translated [`Strings`] constant. The compiler flags any missing text.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Fr,
+    En,
+}
+
+impl Lang {
+    pub const ALL: [Lang; 2] = [Lang::Fr, Lang::En];
+
+    /// Code saved with the plugin state and shown on the language button.
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Fr => "fr",
+            Lang::En => "en",
+        }
+    }
+
+    pub fn strings(self) -> &'static Strings {
+        match self {
+            Lang::Fr => &FR,
+            Lang::En => &EN,
+        }
+    }
+
+    /// The next language, for the button that cycles through them.
+    pub fn next(self) -> Lang {
+        let index = Self::ALL.iter().position(|&lang| lang == self).unwrap_or(0);
+        Self::ALL[(index + 1) % Self::ALL.len()]
+    }
+
+    /// Recognises a code or a locale (`fr`, `fr_FR.UTF-8`, `en-GB`…).
+    pub fn from_locale(locale: &str) -> Option<Lang> {
+        let prefix = locale.get(..2)?.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|lang| lang.code() == prefix)
+    }
+
+    /// System language from `LC_ALL`, `LC_MESSAGES` then `LANG`; English by default.
+    pub fn system() -> Lang {
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .find(|value| !value.is_empty())
+            .and_then(|value| Self::from_locale(&value))
+            .unwrap_or(Lang::En)
+    }
+
+    /// The saved setting is empty until the user chooses: the system is followed.
+    pub fn from_setting(setting: &str) -> Lang {
+        Self::from_locale(setting).unwrap_or_else(Self::system)
+    }
+}
+
+pub struct Strings {
+    pub subtitle: &'static str,
+    pub link: &'static str,
+    pub link_tip: &'static str,
+    pub language_tip: &'static str,
+    pub speed: &'static str,
+    pub speed_tip: &'static str,
+    pub formula: &'static str,
+    pub formula_tip: &'static str,
+    pub formulas: [&'static str; 3],
+    pub input: &'static str,
+    pub input_tip: &'static str,
+    pub lows: &'static str,
+    pub lows_tip: &'static str,
+    pub highs: &'static str,
+    pub highs_tip: &'static str,
+    pub flutter: &'static str,
+    pub flutter_tip: &'static str,
+    pub hiss: &'static str,
+    pub hiss_tip: &'static str,
+    pub mix: &'static str,
+    pub mix_tip: &'static str,
+    pub output: &'static str,
+    pub output_tip: &'static str,
+    pub output_linked_tip: &'static str,
+    pub left: &'static str,
+    pub right: &'static str,
+    pub meter_tip: &'static str,
+    pub hints: &'static str,
+}
+
+const FR: Strings = Strings {
+    subtitle: "machine à bande",
+    link: "Niveau lié",
+    link_tip: "La sortie baisse d'autant que l'entrée monte : on règle la saturation sans changer le volume.",
+    language_tip: "Langue de l'interface",
+    speed: "VITESSE",
+    speed_tip: "Vitesse de défilement, en pouces par seconde.\n7,5 : grave profond, aigus doux, plus de souffle.\n15 : la vitesse de studio habituelle.\n30 : plus propre et plus ouvert, bosse de grave plus haute.",
+    formula: "BANDE",
+    formula_tip: "Type de bande.\nModerne : plus de réserve, plus propre.\nClassique : la référence des studios des années 70 et 80.\nVintage : sature plus tôt, plus chaude, plus de souffle.",
+    formulas: ["Moderne", "Classique", "Vintage"],
+    input: "ENTRÉE",
+    input_tip: "Niveau envoyé sur la bande. Plus on pousse, plus la bande compresse et colore.\nVisez autour de 0 VU pour une couleur légère, +3 et plus pour saturer.",
+    lows: "GRAVES",
+    lows_tip: "Bosse de grave de la tête de lecture. Sa fréquence dépend de la vitesse.",
+    highs: "AIGUS",
+    highs_tip: "Égalisation de lecture des aigus : sombre à gauche, brillant à droite.",
+    flutter: "PLEURAGE",
+    flutter_tip: "Pleurage et scintillement : les petites variations de vitesse de la bande.",
+    hiss: "SOUFFLE",
+    hiss_tip: "Souffle de la bande. À zéro, il est coupé.",
+    mix: "MIX",
+    mix_tip: "Part du signal traité. Le signal d'origine est retardé d'autant, sans décalage.",
+    output: "SORTIE",
+    output_tip: "Niveau de sortie.",
+    output_linked_tip: "Niveau de sortie, en plus de la compensation de l'entrée (« Niveau lié »).",
+    left: "G",
+    right: "D",
+    meter_tip: "Niveau envoyé sur la bande. 0 VU = −18 dBFS.\nLe voyant s'allume quand la bande sature franchement.",
+    hints: "Glisser : régler   ·   Maj + glisser : réglage fin   ·   Double-clic : valeur par défaut   ·   Molette : pas à pas",
+};
+
+const EN: Strings = Strings {
+    subtitle: "tape machine",
+    link: "Gain link",
+    link_tip: "The output goes down as much as the input goes up: set the saturation without changing the volume.",
+    language_tip: "Interface language",
+    speed: "SPEED",
+    speed_tip: "Tape speed, in inches per second.\n7.5: deep lows, soft highs, more hiss.\n15: the usual studio speed.\n30: cleaner and more open, with a higher head bump.",
+    formula: "TAPE",
+    formula_tip: "Kind of tape.\nModern: more headroom, cleaner.\nClassic: the studio standard of the 70s and 80s.\nVintage: saturates sooner, warmer, more hiss.",
+    formulas: ["Modern", "Classic", "Vintage"],
+    input: "INPUT",
+    input_tip: "Level sent to the tape. The harder it is driven, the more the tape compresses and colours.\nAim around 0 VU for a light colour, +3 and above to saturate.",
+    lows: "LOWS",
+    lows_tip: "Low-end bump of the playback head. Its frequency depends on the speed.",
+    highs: "HIGHS",
+    highs_tip: "Playback equalisation of the highs: dark to the left, bright to the right.",
+    flutter: "WOW",
+    flutter_tip: "Wow and flutter: the small speed variations of the tape.",
+    hiss: "HISS",
+    hiss_tip: "Tape hiss. At zero it is switched off.",
+    mix: "MIX",
+    mix_tip: "Share of the processed signal. The original signal is delayed by as much, with no offset.",
+    output: "OUTPUT",
+    output_tip: "Output level.",
+    output_linked_tip: "Output level, on top of the input compensation (\"Gain link\").",
+    left: "L",
+    right: "R",
+    meter_tip: "Level sent to the tape. 0 VU = −18 dBFS.\nThe lamp lights up when the tape saturates heavily.",
+    hints: "Drag: adjust   ·   Shift + drag: fine   ·   Double-click: default value   ·   Wheel: step by step",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locales_are_recognised() {
+        assert_eq!(Lang::from_locale("fr_FR.UTF-8"), Some(Lang::Fr));
+        assert_eq!(Lang::from_locale("en-GB"), Some(Lang::En));
+        assert_eq!(Lang::from_locale("de_DE"), None);
+        assert_eq!(Lang::from_setting("fr"), Lang::Fr);
+        assert_eq!(Lang::Fr.next().next(), Lang::Fr);
+    }
+}

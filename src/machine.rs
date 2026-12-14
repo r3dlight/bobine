@@ -1,0 +1,782 @@
+//! The whole tape machine, independent of the plugin framework.
+//!
+//! Signal path of each track:
+//!
+//! 1. input gain: how hard the tape is driven;
+//! 2. record equalisation, which lifts the highs before the tape, so that they saturate first;
+//! 3. the tape itself ([`crate::tape`]), oversampled;
+//! 4. playback equalisation, the exact opposite of step 2;
+//! 5. the playback head: a rolloff in the extreme highs (done with the tape, at its rate), a bump
+//!    in the lows and a rolloff below it;
+//! 6. tape hiss;
+//! 7. wow and flutter ([`crate::flutter`]);
+//! 8. blend with the untouched signal (delayed by as much), then output gain.
+
+use crate::filters::{Biquad, Coeffs};
+use crate::flutter::{DelayLine, Transport, BASE_DELAY_SECONDS};
+use crate::oversample::Oversampler;
+use crate::tape::{Tape, TapeParams};
+
+/// Peak amplitude of a sine at 0 VU: −18 dBFS.
+pub const ZERO_VU: f64 = 0.125_892_541;
+
+/// Field on the tape per unit of input for the reference tape: about 0.4 % of third harmonic at
+/// 0 VU and 3 % nine decibels above.
+const DRIVE: f64 = 3.8;
+
+/// The controls are followed in steps of this many samples.
+const BLOCK: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    /// 7.5 inches per second: deep bump, soft highs, more hiss and wow.
+    Slow,
+    /// 15 inches per second, the usual studio speed.
+    Medium,
+    /// 30 inches per second: cleaner and more open, with a higher bump and lighter deep lows.
+    Fast,
+}
+
+impl Speed {
+    pub fn inches_per_second(self) -> f64 {
+        match self {
+            Speed::Slow => 7.5,
+            Speed::Medium => 15.0,
+            Speed::Fast => 30.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Formula {
+    /// High-output tape of the late eighties and after: more headroom, less hiss.
+    Modern,
+    /// The studio standard of the seventies and eighties.
+    Classic,
+    /// An older oxide: saturates sooner, more even harmonics, more hiss, softer highs.
+    Vintage,
+}
+
+/// Position of every control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// Level sent to the tape, in decibels.
+    pub input_db: f64,
+    /// Level after the machine, in decibels.
+    pub output_db: f64,
+    pub speed: Speed,
+    pub formula: Formula,
+    /// Head bump, 0 to 1.
+    pub bump: f64,
+    /// Playback highs, −1 (dark) to 1 (bright).
+    pub highs: f64,
+    /// Wow and flutter, 0 to 1.
+    pub flutter: f64,
+    /// Tape hiss, 0 (none) to 1.
+    pub hiss: f64,
+    /// Share of the processed signal, 0 to 1.
+    pub mix: f64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            input_db: 0.0,
+            output_db: 0.0,
+            speed: Speed::Medium,
+            formula: Formula::Classic,
+            bump: 0.5,
+            highs: 0.0,
+            flutter: 0.15,
+            hiss: 0.1,
+            mix: 1.0,
+        }
+    }
+}
+
+/// What the controls come down to. Every value glides to its target, so that turning a knob or
+/// switching the speed makes no click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Voicing {
+    drive: f64,
+    reversible: f64,
+    asymmetry: f64,
+    emphasis_hz: f64,
+    emphasis_db: f64,
+    bump_hz: f64,
+    bump_db: f64,
+    loss_hz: f64,
+    highs_db: f64,
+    hiss: f64,
+    flutter: f64,
+    flutter_rate: f64,
+    flutter_depth: f64,
+    /// Gain after the tape that brings a sine at 0 VU back to the level it came in with.
+    makeup: f64,
+}
+
+/// What a kind of tape changes: the tape itself, its hiss (dB) and the share of the highs it keeps.
+fn formula_tape(formula: Formula) -> (TapeParams, f64, f64) {
+    // (headroom, dB) (reversible share) (asymmetry) (hiss, dB) (highs kept)
+    let (headroom_db, reversible, asymmetry, hiss_db, loss_scale) = match formula {
+        Formula::Modern => (3.0, 0.94, 0.015, -3.0, 1.0),
+        Formula::Classic => (0.0, 0.90, 0.04, 0.0, 1.0),
+        Formula::Vintage => (-3.0, 0.82, 0.08, 3.0, 0.85),
+    };
+    let tape = TapeParams {
+        drive: DRIVE * db_to_gain(-headroom_db),
+        reversible,
+        asymmetry,
+    };
+    (tape, hiss_db, loss_scale)
+}
+
+/// Gain that brings a sine at 0 VU back to the level it came in with, for each kind of tape.
+fn makeup_gains() -> [f64; 3] {
+    [Formula::Modern, Formula::Classic, Formula::Vintage]
+        .map(|formula| 1.0 / crate::tape::gain_at(&formula_tape(formula).0, ZERO_VU))
+}
+
+impl Voicing {
+    fn of(settings: &Settings, makeup: &[f64; 3]) -> Self {
+        // (record emphasis: corner, gain) (bump) (playback loss) (hiss, dB) (flutter: rate, depth)
+        let (emphasis_hz, emphasis_db, bump_hz, loss_hz, speed_hiss_db, flutter_rate, flutter_depth) =
+            match settings.speed {
+                Speed::Slow => (2_500.0, 8.0, 28.0, 13_000.0, 3.0, 0.7, 1.4),
+                Speed::Medium => (4_000.0, 5.0, 55.0, 25_000.0, 0.0, 1.0, 1.0),
+                Speed::Fast => (6_000.0, 3.0, 110.0, 32_000.0, -2.0, 1.4, 0.6),
+            };
+        let (tape, formula_hiss_db, loss_scale) = formula_tape(settings.formula);
+        let hiss = if settings.hiss <= 0.0 {
+            0.0
+        } else {
+            // From −96 dBFS to −56 dBFS (RMS) across the control.
+            db_to_gain(-96.0 + 40.0 * settings.hiss.min(1.0) + speed_hiss_db + formula_hiss_db)
+        };
+        Voicing {
+            drive: tape.drive,
+            reversible: tape.reversible,
+            asymmetry: tape.asymmetry,
+            makeup: makeup[settings.formula as usize],
+            emphasis_hz,
+            emphasis_db,
+            bump_hz,
+            bump_db: 3.5 * settings.bump.clamp(0.0, 1.0),
+            loss_hz: loss_hz * loss_scale,
+            highs_db: 6.0 * settings.highs.clamp(-1.0, 1.0),
+            hiss,
+            flutter: settings.flutter.clamp(0.0, 1.0),
+            flutter_rate,
+            flutter_depth,
+        }
+    }
+
+    /// Moves every value by `step` (0 to 1) of the way to `target`.
+    fn approach(&mut self, target: &Voicing, step: f64) {
+        macro_rules! glide {
+            ($($field:ident),*) => { $( self.$field += (target.$field - self.$field) * step; )* };
+        }
+        glide!(
+            drive,
+            reversible,
+            asymmetry,
+            emphasis_hz,
+            emphasis_db,
+            bump_hz,
+            bump_db,
+            loss_hz,
+            highs_db,
+            hiss,
+            flutter,
+            flutter_rate,
+            flutter_depth,
+            makeup
+        );
+    }
+}
+
+/// Filter coefficients of the current voicing, shared by the tracks.
+#[derive(Clone, Copy)]
+struct Curves {
+    tape: TapeParams,
+    record: Coeffs,
+    playback: Coeffs,
+    rumble: Coeffs,
+    bump: Coeffs,
+    dip: Coeffs,
+    loss: Coeffs,
+    highs: Coeffs,
+}
+
+impl Curves {
+    fn of(voicing: &Voicing, sample_rate: f64) -> Self {
+        // The losses of the head are filtered at the rate the tape runs at, far enough above the
+        // audio band for the curve to be the same at every sample rate of the host.
+        let tape_rate = sample_rate * oversampling_for(sample_rate) as f64;
+        let record = Coeffs::shelf1(sample_rate, voicing.emphasis_hz, voicing.emphasis_db);
+        Curves {
+            tape: TapeParams {
+                drive: voicing.drive,
+                reversible: voicing.reversible,
+                asymmetry: voicing.asymmetry,
+            },
+            record,
+            playback: record.inverse(),
+            // The head stops reading below the bump: the lowest octave fades out.
+            rumble: Coeffs::highpass(sample_rate, 0.3 * voicing.bump_hz, 0.707),
+            bump: Coeffs::peak(sample_rate, voicing.bump_hz, 1.0, voicing.bump_db),
+            // A real head bump is followed by a shallow dip about an octave above.
+            dip: Coeffs::peak(sample_rate, 2.4 * voicing.bump_hz, 0.9, -0.28 * voicing.bump_db),
+            loss: Coeffs::lowpass(tape_rate, voicing.loss_hz, 0.707),
+            highs: Coeffs::high_shelf(sample_rate, 6_000.0, voicing.highs_db),
+        }
+    }
+}
+
+/// Tape hiss: white noise tilted towards the highs.
+struct Hiss {
+    seed: u32,
+    low: f64,
+    smoothing: f64,
+    /// Brings the tilted noise to an RMS level of 1.
+    scale: f64,
+}
+
+impl Hiss {
+    fn new(sample_rate: f64, seed: u32) -> Self {
+        let mut hiss = Hiss {
+            seed,
+            low: 0.0,
+            smoothing: 1.0 - (-std::f64::consts::TAU * 4_000.0 / sample_rate).exp(),
+            scale: 1.0,
+        };
+        let count = 1 << 15;
+        let power: f64 = (0..count).map(|_| hiss.next().powi(2)).sum();
+        hiss.scale = (count as f64 / power).sqrt();
+        hiss.seed = seed;
+        hiss.low = 0.0;
+        hiss
+    }
+
+    #[inline]
+    fn next(&mut self) -> f64 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 17;
+        self.seed ^= self.seed << 5;
+        let white = self.seed as f64 / u32::MAX as f64 * 2.0 - 1.0;
+        self.low += self.smoothing * (white - self.low);
+        (0.3 * white + (white - self.low)) * self.scale
+    }
+}
+
+/// One track of the tape.
+struct Track {
+    oversampler: Oversampler,
+    tape: Tape,
+    record: Biquad,
+    playback: Biquad,
+    rumble: Biquad,
+    bump: Biquad,
+    dip: Biquad,
+    loss: Biquad,
+    highs: Biquad,
+    hiss: Hiss,
+    flutter: DelayLine,
+    /// The untouched signal, delayed like the processed one.
+    dry: DelayLine,
+    /// Level sent to the tape, as a VU meter would show it (1 is 0 VU).
+    vu: f64,
+}
+
+impl Track {
+    fn reset(&mut self, tape: &TapeParams) {
+        self.oversampler.reset();
+        self.tape.reset(tape);
+        for filter in [
+            &mut self.record,
+            &mut self.playback,
+            &mut self.rumble,
+            &mut self.bump,
+            &mut self.dip,
+            &mut self.loss,
+            &mut self.highs,
+        ] {
+            filter.reset();
+        }
+        self.flutter.reset();
+        self.dry.reset();
+        self.vu = 0.0;
+    }
+}
+
+pub struct Machine {
+    sample_rate: f64,
+    tracks: Vec<Track>,
+    transport: Transport,
+    latency: usize,
+    makeup: [f64; 3],
+    /// `None` until the first block, which starts on its target instead of gliding to it.
+    voicing: Option<Voicing>,
+    input_gain: f64,
+    output_gain: f64,
+    mix: f64,
+    /// Highest level sent to the tape during the last call to [`process`](Self::process), per track
+    /// (1 is full scale).
+    peaks: [f32; 2],
+}
+
+pub fn db_to_gain(db: f64) -> f64 {
+    10f64.powf(db / 20.0)
+}
+
+/// Oversampling used at a given sample rate: the tape always runs at 176.4 kHz or more.
+pub fn oversampling_for(sample_rate: f64) -> usize {
+    if sample_rate < 50_000.0 {
+        4
+    } else if sample_rate < 100_000.0 {
+        2
+    } else {
+        1
+    }
+}
+
+impl Machine {
+    pub fn new(sample_rate: f64, channels: usize) -> Self {
+        let factor = oversampling_for(sample_rate);
+        let flutter_delay = (BASE_DELAY_SECONDS * sample_rate).round() as usize;
+        let tracks: Vec<Track> = (0..channels.max(1))
+            .map(|index| {
+                let oversampler = Oversampler::new(factor);
+                let latency = oversampler.latency() + flutter_delay;
+                Track {
+                    oversampler,
+                    tape: Tape::default(),
+                    record: Biquad::default(),
+                    playback: Biquad::default(),
+                    rumble: Biquad::default(),
+                    bump: Biquad::default(),
+                    dip: Biquad::default(),
+                    loss: Biquad::default(),
+                    highs: Biquad::default(),
+                    // Each track has its own hiss, as on a real tape.
+                    hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
+                    flutter: DelayLine::new(2 * flutter_delay),
+                    dry: DelayLine::new(latency),
+                    vu: 0.0,
+                }
+            })
+            .collect();
+        let latency = tracks[0].oversampler.latency() + flutter_delay;
+        let mut machine = Machine {
+            sample_rate,
+            tracks,
+            transport: Transport::new(sample_rate),
+            latency,
+            makeup: makeup_gains(),
+            voicing: None,
+            input_gain: 1.0,
+            output_gain: 1.0,
+            mix: 1.0,
+            peaks: [0.0; 2],
+        };
+        machine.reset();
+        machine
+    }
+
+    /// Delay of the machine, in samples. The untouched part of the blend is delayed by as much.
+    pub fn latency(&self) -> usize {
+        self.latency
+    }
+
+    pub fn sample_rate(&self) -> f64 {
+        self.sample_rate
+    }
+
+    /// Clears everything the machine remembers of the audio.
+    pub fn reset(&mut self) {
+        let tape = formula_tape(Settings::default().formula).0;
+        for track in &mut self.tracks {
+            track.reset(&tape);
+        }
+        self.transport.reset();
+        self.voicing = None;
+        self.peaks = [0.0; 2];
+    }
+
+    /// Level sent to the tape on a track, on a VU scale: 1 is 0 VU (a sine at −18 dBFS).
+    pub fn vu(&self, track: usize) -> f32 {
+        self.tracks.get(track).map_or(0.0, |track| track.vu as f32)
+    }
+
+    /// Highest level sent to the tape on a track during the last call to
+    /// [`process`](Self::process); 1 is full scale.
+    pub fn peak(&self, track: usize) -> f32 {
+        self.peaks.get(track).copied().unwrap_or(0.0)
+    }
+
+    /// Processes the channels in place. Channels beyond the number the machine was built for are
+    /// left untouched.
+    pub fn process(&mut self, settings: &Settings, channels: &mut [&mut [f32]]) {
+        let length = channels.iter().map(|channel| channel.len()).min().unwrap_or(0);
+        let target = Voicing::of(settings, &self.makeup);
+        let input_target = db_to_gain(settings.input_db);
+        let output_target = db_to_gain(settings.output_db);
+        let mix_target = settings.mix.clamp(0.0, 1.0);
+        let first = self.voicing.is_none();
+        let mut voicing = self.voicing.unwrap_or(target);
+        if first {
+            (self.input_gain, self.output_gain, self.mix) = (input_target, output_target, mix_target);
+            let tape = Curves::of(&voicing, self.sample_rate).tape;
+            for track in &mut self.tracks {
+                track.tape.reset(&tape);
+            }
+        }
+
+        // The voicing glides in 40 ms, block by block; the gains in 20 ms, sample by sample.
+        let block_step = 1.0 - (-(BLOCK as f64) / (0.040 * self.sample_rate)).exp();
+        let gain_step = 1.0 - (-1.0 / (0.020 * self.sample_rate)).exp();
+        // A VU meter averages the rectified signal and takes 300 ms to settle.
+        let vu_step = 1.0 - (-1.0 / (0.065 * self.sample_rate)).exp();
+        let vu_scale = std::f64::consts::FRAC_PI_2 / ZERO_VU;
+        let mut delays = [0.0; BLOCK];
+        let mut gains = [(0.0, 0.0, 0.0); BLOCK];
+        self.peaks = [0.0; 2];
+
+        let mut start = 0;
+        while start < length {
+            let end = (start + BLOCK).min(length);
+            let count = end - start;
+            voicing.approach(&target, block_step);
+            let curves = Curves::of(&voicing, self.sample_rate);
+            // The transport and the gains are the same for every track.
+            for n in 0..count {
+                delays[n] = self
+                    .transport
+                    .next(voicing.flutter, voicing.flutter_rate, voicing.flutter_depth);
+                self.input_gain += (input_target - self.input_gain) * gain_step;
+                self.output_gain += (output_target - self.output_gain) * gain_step;
+                self.mix += (mix_target - self.mix) * gain_step;
+                gains[n] = (self.input_gain, self.output_gain, self.mix);
+            }
+
+            let latency = self.latency as f64;
+            for (index, (track, channel)) in self.tracks.iter_mut().zip(channels.iter_mut()).enumerate() {
+                let mut peak: f64 = 0.0;
+                for (n, sample) in channel[start..end].iter_mut().enumerate() {
+                    let (input_gain, output_gain, mix) = gains[n];
+                    let dry = *sample as f64;
+                    track.dry.push(dry);
+
+                    let mut x = dry * input_gain;
+                    peak = peak.max(x.abs());
+                    track.vu += (x.abs() * vu_scale - track.vu) * vu_step;
+
+                    x = track.record.process(&curves.record, x);
+                    let (tape, loss) = (&mut track.tape, &mut track.loss);
+                    x = track
+                        .oversampler
+                        .process(x, |v| loss.process(&curves.loss, tape.process(&curves.tape, v)));
+                    x *= voicing.makeup;
+                    x = track.playback.process(&curves.playback, x);
+
+                    x = track.rumble.process(&curves.rumble, x);
+                    x = track.bump.process(&curves.bump, x);
+                    x = track.dip.process(&curves.dip, x);
+                    x += track.hiss.next() * voicing.hiss;
+                    x = track.highs.process(&curves.highs, x);
+
+                    // Both delays count from the sample that was just pushed.
+                    track.flutter.push(x);
+                    let wet = track.flutter.read(delays[n]);
+                    let dry = track.dry.read(latency);
+                    *sample = (output_gain * (dry + (wet - dry) * mix)) as f32;
+                }
+                if let Some(slot) = self.peaks.get_mut(index) {
+                    *slot = peak as f32;
+                }
+            }
+            start = end;
+        }
+        self.voicing = Some(voicing);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::TAU;
+
+    /// Settings with nothing but the tape: no bump, no hiss, a steady transport.
+    fn plain() -> Settings {
+        Settings {
+            bump: 0.0,
+            flutter: 0.0,
+            hiss: 0.0,
+            ..Settings::default()
+        }
+    }
+
+    fn run(machine: &mut Machine, settings: &Settings, input: &[f32]) -> Vec<f32> {
+        let mut output = input.to_vec();
+        // Odd block sizes, as a host may send.
+        for chunk in output.chunks_mut(113) {
+            machine.process(settings, &mut [chunk]);
+        }
+        output
+    }
+
+    fn sine(sample_rate: f64, frequency: f64, amplitude: f64, seconds: f64) -> Vec<f32> {
+        (0..(seconds * sample_rate) as usize)
+            .map(|n| (amplitude * (TAU * frequency * n as f64 / sample_rate).sin()) as f32)
+            .collect()
+    }
+
+    /// Amplitude of `signal` at `frequency`, over its second half.
+    fn level(signal: &[f32], sample_rate: f64, frequency: f64) -> f64 {
+        let tail = &signal[signal.len() / 2..];
+        let (mut re, mut im) = (0.0, 0.0);
+        for (n, &y) in tail.iter().enumerate() {
+            let phase = TAU * frequency * n as f64 / sample_rate;
+            re += y as f64 * phase.cos();
+            im += y as f64 * phase.sin();
+        }
+        2.0 * re.hypot(im) / tail.len() as f64
+    }
+
+    fn gain_db(settings: &Settings, sample_rate: f64, frequency: f64, amplitude: f64) -> f64 {
+        let mut machine = Machine::new(sample_rate, 1);
+        let output = run(&mut machine, settings, &sine(sample_rate, frequency, amplitude, 1.0));
+        20.0 * (level(&output, sample_rate, frequency) / amplitude).log10()
+    }
+
+    #[test]
+    fn the_dry_signal_comes_out_untouched_after_the_latency() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            let mut machine = Machine::new(sample_rate, 1);
+            let latency = machine.latency();
+            let input = sine(sample_rate, 440.0, 0.5, 0.2);
+            let settings = Settings {
+                mix: 0.0,
+                ..Settings::default()
+            };
+            let output = run(&mut machine, &settings, &input);
+            for n in latency..input.len() {
+                assert_eq!(output[n], input[n - latency], "{sample_rate} Hz, sample {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_processed_signal_is_aligned_with_the_dry_one() {
+        // With a clean, quiet signal the machine is almost a delay: what is left after subtracting
+        // the delayed input is far below it.
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut machine = Machine::new(sample_rate, 1);
+            let latency = machine.latency();
+            let input = sine(sample_rate, 1_000.0, 0.01, 0.5);
+            let output = run(&mut machine, &plain(), &input);
+            let from = input.len() / 2;
+            let residue: f64 = (from..input.len())
+                .map(|n| (output[n] - input[n - latency]) as f64)
+                .map(|d| d * d)
+                .sum::<f64>()
+                .sqrt();
+            let reference: f64 = input[from..].iter().map(|&x| (x as f64).powi(2)).sum::<f64>().sqrt();
+            assert!(residue / reference < 0.15, "{sample_rate} Hz: {}", residue / reference);
+        }
+    }
+
+    #[test]
+    fn the_working_level_passes_at_unity() {
+        for formula in [Formula::Modern, Formula::Classic, Formula::Vintage] {
+            let settings = Settings { formula, ..plain() };
+            let gain = gain_db(&settings, 48_000.0, 1_000.0, ZERO_VU);
+            assert!(gain.abs() < 0.15, "{formula:?}: {gain} dB");
+        }
+    }
+
+    #[test]
+    fn driving_the_tape_harder_compresses_and_distorts() {
+        let sample_rate = 48_000.0;
+        let thd = |input_db: f64| {
+            let settings = Settings { input_db, ..plain() };
+            let mut machine = Machine::new(sample_rate, 1);
+            let output = run(&mut machine, &settings, &sine(sample_rate, 1_000.0, ZERO_VU, 1.0));
+            level(&output, sample_rate, 3_000.0) / level(&output, sample_rate, 1_000.0)
+        };
+        let (calm, hot) = (thd(0.0), thd(9.0));
+        assert!(calm > 0.001 && calm < 0.01, "0 VU: {calm}");
+        assert!(hot > 0.015 && hot < 0.06, "+9 VU: {hot}");
+        let pushed = Settings {
+            input_db: 18.0,
+            ..plain()
+        };
+        // 18 dB more at the input, clearly less than that at the output.
+        let gain = gain_db(&pushed, sample_rate, 1_000.0, ZERO_VU);
+        assert!(gain < 15.0 && gain > 6.0, "{gain} dB");
+    }
+
+    #[test]
+    fn the_highs_saturate_before_the_mids() {
+        let hot = Settings {
+            input_db: 12.0,
+            ..plain()
+        };
+        let mids = gain_db(&hot, 48_000.0, 500.0, ZERO_VU) - gain_db(&plain(), 48_000.0, 500.0, ZERO_VU);
+        let highs = gain_db(&hot, 48_000.0, 8_000.0, ZERO_VU) - gain_db(&plain(), 48_000.0, 8_000.0, ZERO_VU);
+        assert!(highs < mids - 0.5, "mids {mids} dB, highs {highs} dB");
+    }
+
+    #[test]
+    fn the_head_bump_follows_the_speed() {
+        let quiet = 0.01;
+        for (speed, bump) in [(Speed::Slow, 28.0), (Speed::Medium, 55.0), (Speed::Fast, 110.0)] {
+            let settings = Settings {
+                speed,
+                bump: 1.0,
+                ..plain()
+            };
+            let reference = gain_db(&settings, 48_000.0, 1_000.0, quiet);
+            let at_bump = gain_db(&settings, 48_000.0, bump, quiet) - reference;
+            let far_above = gain_db(&settings, 48_000.0, bump * 8.0, quiet) - reference;
+            assert!(at_bump > 2.0 && at_bump < 4.0, "{speed:?}: {at_bump} dB");
+            assert!(far_above.abs() < 0.5, "{speed:?}: {far_above} dB");
+        }
+    }
+
+    #[test]
+    fn a_slower_tape_has_softer_highs() {
+        let at = |speed| {
+            let settings = Settings { speed, ..plain() };
+            gain_db(&settings, 48_000.0, 15_000.0, 0.01) - gain_db(&settings, 48_000.0, 1_000.0, 0.01)
+        };
+        let (slow, medium, fast) = (at(Speed::Slow), at(Speed::Medium), at(Speed::Fast));
+        assert!(slow < medium - 1.0 && medium <= fast + 0.1, "{slow} {medium} {fast}");
+        assert!(medium > -1.5, "15 ips: {medium} dB at 15 kHz");
+    }
+
+    #[test]
+    fn hiss_has_the_announced_level_and_can_be_switched_off() {
+        let sample_rate = 48_000.0;
+        let silence = vec![0.0f32; 48_000];
+        let rms = |hiss: f64| {
+            let settings = Settings { hiss, ..plain() };
+            let mut machine = Machine::new(sample_rate, 1);
+            let output = run(&mut machine, &settings, &silence);
+            let tail = &output[output.len() / 2..];
+            (tail.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / tail.len() as f64).sqrt()
+        };
+        assert_eq!(rms(0.0), 0.0);
+        let loudest = 20.0 * rms(1.0).log10();
+        assert!((loudest + 56.0).abs() < 2.5, "{loudest} dBFS");
+        let default = 20.0 * rms(Settings::default().hiss).log10();
+        assert!(default < -88.0, "{default} dBFS");
+    }
+
+    #[test]
+    fn wow_and_flutter_bend_the_pitch_only_slightly() {
+        let sample_rate = 48_000.0;
+        let settings = Settings {
+            flutter: 1.0,
+            ..plain()
+        };
+        let mut machine = Machine::new(sample_rate, 1);
+        let output = run(&mut machine, &settings, &sine(sample_rate, 1_000.0, 0.05, 4.0));
+        // Period by period, from the upward zero crossings.
+        let mut crossings = Vec::new();
+        for n in 48_000..output.len() - 1 {
+            if output[n] <= 0.0 && output[n + 1] > 0.0 {
+                let fraction = output[n] as f64 / (output[n] as f64 - output[n + 1] as f64);
+                crossings.push(n as f64 + fraction);
+            }
+        }
+        let periods: Vec<f64> = crossings.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let (shortest, longest) = periods
+            .iter()
+            .fold((f64::MAX, 0.0f64), |(low, high), &p| (low.min(p), high.max(p)));
+        let deviation = (longest - shortest) / 48.0 / 2.0;
+        assert!(deviation > 0.0005 && deviation < 0.006, "deviation {deviation}");
+    }
+
+    #[test]
+    fn both_tracks_share_the_transport_but_not_the_hiss() {
+        let sample_rate = 48_000.0;
+        let mut machine = Machine::new(sample_rate, 2);
+        let settings = Settings {
+            flutter: 1.0,
+            hiss: 0.0,
+            ..Settings::default()
+        };
+        let mut left = sine(sample_rate, 700.0, 0.1, 0.5);
+        let mut right = left.clone();
+        machine.process(&settings, &mut [&mut left, &mut right]);
+        assert_eq!(left, right);
+
+        let noisy = Settings {
+            hiss: 1.0,
+            ..Settings::default()
+        };
+        let mut machine = Machine::new(sample_rate, 2);
+        let (mut left, mut right) = (vec![0.0f32; 4_800], vec![0.0f32; 4_800]);
+        machine.process(&noisy, &mut [&mut left, &mut right]);
+        assert_ne!(left, right);
+    }
+
+    #[test]
+    fn the_meter_reads_zero_vu_at_the_reference_level() {
+        let sample_rate = 48_000.0;
+        let mut machine = Machine::new(sample_rate, 1);
+        run(&mut machine, &plain(), &sine(sample_rate, 1_000.0, ZERO_VU, 1.0));
+        assert!((machine.vu(0) - 1.0).abs() < 0.02, "{}", machine.vu(0));
+        assert!((machine.peak(0) as f64 - ZERO_VU).abs() < 0.002);
+        // 6 dB more at the input reads 6 dB higher.
+        let louder = Settings {
+            input_db: 6.0,
+            ..plain()
+        };
+        let mut machine = Machine::new(sample_rate, 1);
+        run(&mut machine, &louder, &sine(sample_rate, 1_000.0, ZERO_VU, 1.0));
+        assert!((20.0 * (machine.vu(0) as f64).log10() - 6.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn extreme_settings_and_levels_never_break_the_output() {
+        for sample_rate in [44_100.0, 96_000.0, 192_000.0] {
+            let mut machine = Machine::new(sample_rate, 2);
+            let mut seed = 3u32;
+            let mut noise = |scale: f32| -> Vec<f32> {
+                (0..20_000)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        (seed as f32 / u32::MAX as f32 * 2.0 - 1.0) * scale
+                    })
+                    .collect()
+            };
+            for (speed, formula, scale) in [
+                (Speed::Slow, Formula::Vintage, 1.0),
+                (Speed::Fast, Formula::Modern, 30.0),
+                (Speed::Medium, Formula::Classic, 0.0),
+            ] {
+                let settings = Settings {
+                    input_db: 24.0,
+                    output_db: 0.0,
+                    speed,
+                    formula,
+                    bump: 1.0,
+                    highs: 1.0,
+                    flutter: 1.0,
+                    hiss: 1.0,
+                    mix: 1.0,
+                };
+                let (mut left, mut right) = (noise(scale), noise(scale));
+                machine.process(&settings, &mut [&mut left, &mut right]);
+                for &y in left.iter().chain(&right) {
+                    assert!(
+                        y.is_finite() && y.abs() < 8.0,
+                        "{sample_rate} Hz {speed:?} {formula:?}: {y}"
+                    );
+                }
+            }
+        }
+    }
+}
