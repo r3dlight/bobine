@@ -68,14 +68,31 @@ Figures for the reference tape ("Classic") at 15 ips, measured with `examples/me
 Drag a knob up or down to turn it; hold Shift for a fine setting; double-click for the default
 value; the mouse wheel moves step by step. Every control can be automated by the host.
 
-### Starting points
+### Presets
 
-- **Master, a light glue:** 15 ips, Classic, Input so that the needles hover around 0 VU,
-  Lows 50 %, Wow 10 to 15 %.
-- **1970s warmth:** 15 ips, Vintage, needles around +3 VU, Lows 60 %, Highs −20 %, Wow 20 %,
-  Hiss 20 %.
-- **Drums or bass, pushed:** 30 ips, Classic, needles at +6 VU and above, Lows to taste.
-- **Lo-fi:** 7.5 ips, Vintage, Wow 50 % and more.
+The menu at the top offers ready-made settings, and the arrows beside it step through them. A
+preset leaves **Output** and **Gain link** alone. Its input level is only a starting point, since
+how hard the tape is driven depends on how loud the track is: trim **Input** with an eye on the
+meters. The menu keeps showing the name of the preset while you do, and shows "Custom" as soon as
+another control is moved.
+
+| Preset | Speed | Tape | Input | Lows | Highs | Wow | Hiss | Mix |
+|---|---|---|---|---|---|---|---|---|
+| Default | 15 | Classic | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
+| Master: light glue | 15 | Classic | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Master: clean, 30 ips | 30 | Modern | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
+| 1970s warmth | 15 | Vintage | +3 dB | 60 % | −20 % | 20 % | 20 % | 100 % |
+| 1980s polish | 30 | Classic | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
+| Soft acoustic | 15 | Classic | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
+| Velvet vocal | 15 | Classic | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
+| Pushed drums | 30 | Classic | +8 dB | 60 % | 0 % | 5 % | 0 % | 100 % |
+| Round bass | 15 | Vintage | +5 dB | 80 % | −30 % | 5 % | 0 % | 100 % |
+| Parallel saturation | 15 | Vintage | +14 dB | 50 % | 0 % | 10 % | 0 % | 40 % |
+| Lo-fi, 7.5 ips | 7.5 | Vintage | +6 dB | 70 % | −40 % | 60 % | 45 % | 100 % |
+| Worn tape | 7.5 | Vintage | +2 dB | 50 % | −60 % | 85 % | 30 % | 100 % |
+
+The presets are in `src/presets.rs` and their names in `src/i18n.rs`. Like the rest of the voicing,
+they were set from figures and have not been tuned by ear yet.
 
 ## Limits
 

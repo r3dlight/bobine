@@ -57,6 +57,13 @@ impl Lang {
 
 pub struct Strings {
     pub subtitle: &'static str,
+    /// Names of [`crate::presets::PRESETS`], in the same order.
+    pub presets: [&'static str; crate::presets::COUNT],
+    /// Shown instead of a name when the controls are on no preset.
+    pub custom: &'static str,
+    pub preset_tip: &'static str,
+    pub previous_tip: &'static str,
+    pub next_tip: &'static str,
     pub link: &'static str,
     pub link_tip: &'static str,
     pub language_tip: &'static str,
@@ -88,6 +95,24 @@ pub struct Strings {
 
 const FR: Strings = Strings {
     subtitle: "machine à bande",
+    presets: [
+        "Par défaut",
+        "Master : colle légère",
+        "Master : propre, 30 ips",
+        "Chaleur années 70",
+        "Brillance années 80",
+        "Acoustique douce",
+        "Voix veloutée",
+        "Batterie poussée",
+        "Basse ronde",
+        "Saturation parallèle",
+        "Lo-fi, 7,5 ips",
+        "Bande fatiguée",
+    ],
+    custom: "Réglage personnel",
+    preset_tip: "Réglages tout faits. Un preset ne touche ni à la sortie ni à « Niveau lié ».\nSon niveau d'entrée est un point de départ : ajustez Entrée d'après les vumètres.",
+    previous_tip: "Preset précédent",
+    next_tip: "Preset suivant",
     link: "Niveau lié",
     link_tip: "La sortie baisse d'autant que l'entrée monte : on règle la saturation sans changer le volume.",
     language_tip: "Langue de l'interface",
@@ -119,6 +144,24 @@ const FR: Strings = Strings {
 
 const EN: Strings = Strings {
     subtitle: "tape machine",
+    presets: [
+        "Default",
+        "Master: light glue",
+        "Master: clean, 30 ips",
+        "1970s warmth",
+        "1980s polish",
+        "Soft acoustic",
+        "Velvet vocal",
+        "Pushed drums",
+        "Round bass",
+        "Parallel saturation",
+        "Lo-fi, 7.5 ips",
+        "Worn tape",
+    ],
+    custom: "Custom",
+    preset_tip: "Ready-made settings. A preset leaves the output and \"Gain link\" alone.\nIts input level is a starting point: trim Input with an eye on the meters.",
+    previous_tip: "Previous preset",
+    next_tip: "Next preset",
     link: "Gain link",
     link_tip: "The output goes down as much as the input goes up: set the saturation without changing the volume.",
     language_tip: "Interface language",

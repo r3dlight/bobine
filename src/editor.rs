@@ -2,6 +2,7 @@
 
 use crate::i18n::{Lang, Strings};
 use crate::machine::ZERO_VU;
+use crate::presets::{self, Preset, PRESETS};
 use crate::{BobineParams, Meters};
 use nih_plug::prelude::{Editor, Enum, EnumParam, Param, ParamSetter};
 use nih_plug_egui::create_egui_editor;
@@ -59,6 +60,8 @@ struct State {
     roll: f32,
     /// `BOBINE_DEMO=1` moves the meters and the reels without a host, to work on the interface.
     demo: bool,
+    /// `BOBINE_DEMO=menu` also keeps the preset menu open.
+    demo_menu: bool,
 }
 
 fn stroke(width: f32, color: Color32) -> Stroke {
@@ -94,6 +97,7 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
             angles: [0.0, 0.9],
             roll: 0.0,
             demo: std::env::var("BOBINE_DEMO").is_ok_and(|value| !value.is_empty()),
+            demo_menu: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "menu"),
         },
         |ctx, _| {
             let mut visuals = egui::Visuals::dark();
@@ -179,6 +183,8 @@ fn header(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Rect
         TEXT_DIM,
     );
 
+    preset_menu(ui, setter, state, pos2(rect.left() + 262.0, middle - 13.0));
+
     let language_rect = Rect::from_min_size(pos2(rect.right() - 58.0, middle - 13.0), vec2(40.0, 26.0));
     let language = Lang::from_setting(&state.params.language.read());
     if toggle(ui, language_rect, "language", &language.code().to_uppercase(), false)
@@ -197,6 +203,135 @@ fn header(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Rect
         setter.begin_set_parameter(link);
         setter.set_parameter(link, !link.value());
         setter.end_set_parameter(link);
+    }
+}
+
+/// Puts the controls where a preset wants them. The output level and the gain link stay as they
+/// are.
+fn apply_preset(setter: &ParamSetter, params: &BobineParams, preset: &Preset) {
+    fn set<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, value);
+        setter.end_set_parameter(param);
+    }
+    set(setter, &params.input, preset.input_db);
+    set(setter, &params.speed, preset.speed.into());
+    set(setter, &params.formula, preset.formula.into());
+    set(setter, &params.lows, preset.lows);
+    set(setter, &params.highs, preset.highs);
+    set(setter, &params.flutter, preset.flutter);
+    set(setter, &params.hiss, preset.hiss);
+    set(setter, &params.mix, preset.mix);
+}
+
+/// A small arrow button; `forward` points it to the right.
+fn arrow(ui: &mut egui::Ui, rect: Rect, id: &str, forward: bool) -> egui::Response {
+    let response = ui.interact(rect, ui.id().with(id), Sense::click());
+    let fill = if response.hovered() { BUTTON_HOVER } else { BUTTON };
+    ui.painter().rect_filled(rect, 6.0, fill);
+    let (center, side) = (rect.center(), if forward { 1.0 } else { -1.0 });
+    ui.painter().add(Shape::line(
+        vec![
+            center + vec2(-2.5 * side, -5.0),
+            center + vec2(2.5 * side, 0.0),
+            center + vec2(-2.5 * side, 5.0),
+        ],
+        stroke(1.8, TEXT),
+    ));
+    response
+}
+
+/// The preset menu, between two arrows that step through the presets.
+fn preset_menu(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, origin: Pos2) {
+    const WIDTH: f32 = 214.0;
+    const ROW: f32 = 25.0;
+    let text = state.text;
+    let params = state.params.clone();
+    let current = presets::current(&params.settings());
+    let mut chosen = None;
+
+    let previous_rect = Rect::from_min_size(origin, vec2(26.0, 26.0));
+    let menu_rect = Rect::from_min_size(origin + vec2(30.0, 0.0), vec2(WIDTH, 26.0));
+    let next_rect = Rect::from_min_size(origin + vec2(34.0 + WIDTH, 0.0), vec2(26.0, 26.0));
+    if arrow(ui, previous_rect, "previous preset", false)
+        .on_hover_text(text.previous_tip)
+        .clicked()
+    {
+        chosen = Some(current.map_or(PRESETS.len() - 1, |index| (index + PRESETS.len() - 1) % PRESETS.len()));
+    }
+    if arrow(ui, next_rect, "next preset", true)
+        .on_hover_text(text.next_tip)
+        .clicked()
+    {
+        chosen = Some(current.map_or(0, |index| (index + 1) % PRESETS.len()));
+    }
+
+    let popup = ui.id().with("preset menu");
+    if state.demo_menu {
+        ui.memory_mut(|memory| memory.open_popup(popup));
+    }
+    let open = ui.memory(|memory| memory.is_popup_open(popup));
+    let response = ui.interact(menu_rect, ui.id().with("preset button"), Sense::click());
+    if response.clicked() {
+        ui.memory_mut(|memory| memory.toggle_popup(popup));
+    }
+    let lit = open || response.hovered();
+    ui.painter().rect_filled(menu_rect, 6.0, Color32::from_rgb(24, 22, 20));
+    ui.painter().rect_stroke(
+        menu_rect,
+        6.0,
+        stroke(1.0, if lit { mix(FACE_LIGHT, AMBER, 0.6) } else { FACE_LIGHT }),
+        StrokeKind::Inside,
+    );
+    ui.painter().text(
+        menu_rect.left_center() + vec2(11.0, 0.0),
+        Align2::LEFT_CENTER,
+        current.map_or(text.custom, |index| text.presets[index]),
+        FontId::proportional(12.5),
+        if current.is_some() { TEXT } else { TEXT_DIM },
+    );
+    let chevron = menu_rect.right_center() - vec2(14.0, 0.0);
+    ui.painter().add(Shape::line(
+        vec![
+            chevron + vec2(-4.5, -2.0),
+            chevron + vec2(0.0, 2.5),
+            chevron + vec2(4.5, -2.0),
+        ],
+        stroke(1.6, if lit { AMBER } else { TEXT_DIM }),
+    ));
+    let response = if open {
+        response
+    } else {
+        response.on_hover_text(text.preset_tip)
+    };
+
+    egui::popup_below_widget(ui, popup, &response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        for (index, name) in text.presets.iter().enumerate() {
+            let (row, row_response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+            let on = current == Some(index);
+            if row_response.hovered() {
+                ui.painter().rect_filled(row, 5.0, BUTTON);
+            }
+            if on {
+                ui.painter()
+                    .circle_filled(row.left_center() + vec2(9.0, 0.0), 2.5, AMBER);
+            }
+            ui.painter().text(
+                row.left_center() + vec2(20.0, 0.0),
+                Align2::LEFT_CENTER,
+                *name,
+                FontId::proportional(12.5),
+                if on { AMBER } else { TEXT },
+            );
+            if row_response.clicked() {
+                chosen = Some(index);
+            }
+        }
+    });
+
+    if let Some(index) = chosen {
+        apply_preset(setter, &params, &PRESETS[index]);
     }
 }
 

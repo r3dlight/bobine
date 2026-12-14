@@ -10,6 +10,7 @@ pub mod flutter;
 pub mod i18n;
 pub mod machine;
 pub mod oversample;
+pub mod presets;
 pub mod tape;
 
 use machine::{Formula, Machine, Settings, Speed};
@@ -58,6 +59,26 @@ pub enum FormulaParam {
     Classic,
     #[id = "vintage"]
     Vintage,
+}
+
+impl From<Speed> for SpeedParam {
+    fn from(speed: Speed) -> Self {
+        match speed {
+            Speed::Slow => SpeedParam::Slow,
+            Speed::Medium => SpeedParam::Medium,
+            Speed::Fast => SpeedParam::Fast,
+        }
+    }
+}
+
+impl From<Formula> for FormulaParam {
+    fn from(formula: Formula) -> Self {
+        match formula {
+            Formula::Modern => FormulaParam::Modern,
+            Formula::Classic => FormulaParam::Classic,
+            Formula::Vintage => FormulaParam::Vintage,
+        }
+    }
 }
 
 #[derive(Params)]
@@ -138,7 +159,7 @@ impl Default for BobineParams {
 
 impl BobineParams {
     /// The controls as the machine wants them.
-    fn settings(&self) -> Settings {
+    pub(crate) fn settings(&self) -> Settings {
         let input_db = self.input.value() as f64;
         let compensation = if self.link.value() { -input_db } else { 0.0 };
         Settings {

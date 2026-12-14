@@ -71,14 +71,31 @@ Glissez un bouton vers le haut ou le bas pour le tourner ; tenez Maj pour un ré
 double-cliquez pour revenir à la valeur par défaut ; la molette avance pas à pas. Tous les réglages
 sont automatisables par l'hôte.
 
-### Points de départ
+### Presets
 
-- **Master, une colle légère :** 15 ips, Classique, Entrée réglée pour que les aiguilles tournent
-  autour de 0 VU, Graves 50 %, Pleurage 10 à 15 %.
-- **Chaleur années 70 :** 15 ips, Vintage, aiguilles vers +3 VU, Graves 60 %, Aigus −20 %,
-  Pleurage 20 %, Souffle 20 %.
-- **Batterie ou basse, poussée :** 30 ips, Classique, aiguilles à +6 VU et plus, Graves au goût.
-- **Lo-fi :** 7,5 ips, Vintage, Pleurage à 50 % et plus.
+Le menu du haut propose des réglages tout faits, et les flèches à côté les font défiler. Un preset
+ne touche ni à **Sortie** ni à **Niveau lié**. Son niveau d'entrée n'est qu'un point de départ,
+puisque le niveau envoyé sur la bande dépend du volume de la piste : ajustez **Entrée** d'après les
+vumètres. Le menu continue d'afficher le nom du preset pendant ce réglage, et affiche « Réglage
+personnel » dès qu'un autre bouton est déplacé.
+
+| Preset | Vitesse | Bande | Entrée | Graves | Aigus | Pleurage | Souffle | Mix |
+|---|---|---|---|---|---|---|---|---|
+| Par défaut | 15 | Classique | 0 dB | 50 % | 0 % | 15 % | 10 % | 100 % |
+| Master : colle légère | 15 | Classique | 0 dB | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Master : propre, 30 ips | 30 | Moderne | 0 dB | 30 % | +10 % | 5 % | 0 % | 100 % |
+| Chaleur années 70 | 15 | Vintage | +3 dB | 60 % | −20 % | 20 % | 20 % | 100 % |
+| Brillance années 80 | 30 | Classique | +2 dB | 45 % | +15 % | 8 % | 5 % | 100 % |
+| Acoustique douce | 15 | Classique | +1 dB | 35 % | −10 % | 12 % | 8 % | 100 % |
+| Voix veloutée | 15 | Classique | +3 dB | 20 % | −15 % | 8 % | 0 % | 100 % |
+| Batterie poussée | 30 | Classique | +8 dB | 60 % | 0 % | 5 % | 0 % | 100 % |
+| Basse ronde | 15 | Vintage | +5 dB | 80 % | −30 % | 5 % | 0 % | 100 % |
+| Saturation parallèle | 15 | Vintage | +14 dB | 50 % | 0 % | 10 % | 0 % | 40 % |
+| Lo-fi, 7,5 ips | 7,5 | Vintage | +6 dB | 70 % | −40 % | 60 % | 45 % | 100 % |
+| Bande fatiguée | 7,5 | Vintage | +2 dB | 50 % | −60 % | 85 % | 30 % | 100 % |
+
+Les presets sont dans `src/presets.rs` et leurs noms dans `src/i18n.rs`. Comme le reste du dosage,
+ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 
 ## Limites
 
