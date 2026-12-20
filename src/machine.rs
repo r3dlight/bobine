@@ -496,6 +496,12 @@ impl Machine {
     /// left untouched.
     pub fn process(&mut self, settings: &Settings, channels: &mut [&mut [f32]]) {
         let length = channels.iter().map(|channel| channel.len()).min().unwrap_or(0);
+        // A sample that is not a number would stay in the filters for ever: it is taken as silence.
+        for channel in channels.iter_mut().take(self.tracks.len()) {
+            for sample in channel.iter_mut().filter(|sample| !sample.is_finite()) {
+                *sample = 0.0;
+            }
+        }
         let target = Voicing::of(settings, &self.makeup);
         let input_target = db_to_gain(settings.input_db);
         let output_target = db_to_gain(settings.output_db);
@@ -971,6 +977,30 @@ mod tests {
         run(&mut machine, &pushed, &vec![0.0; 48_000 * 60]);
         let after = 20.0 * (machine.source_level() as f64).log10();
         assert!((after - level).abs() < 0.3, "{after} VU");
+    }
+
+    #[test]
+    fn samples_that_are_not_numbers_are_taken_as_silence() {
+        let sample_rate = 48_000.0;
+        let settings = Settings {
+            glue: 1.0,
+            ..Settings::default()
+        };
+        let clean = sine(sample_rate, 440.0, 0.3, 0.5);
+        let mut broken = clean.clone();
+        let mut silenced = clean.clone();
+        for (n, bad) in [(5_000, f32::NAN), (5_001, f32::INFINITY), (9_000, f32::NEG_INFINITY)] {
+            broken[n] = bad;
+            silenced[n] = 0.0;
+        }
+        let mut machine = Machine::new(sample_rate, 1);
+        let output = run(&mut machine, &settings, &broken);
+        assert!(output.iter().all(|y| y.is_finite()));
+        assert!(machine.vu(0).is_finite() && machine.peak(0).is_finite());
+        assert!(machine.source_level().is_finite() && machine.gain_reduction_db().is_finite());
+        // Nothing else than a sample of silence went through.
+        let mut machine = Machine::new(sample_rate, 1);
+        assert_eq!(output, run(&mut machine, &settings, &silenced));
     }
 
     #[test]
