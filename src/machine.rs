@@ -193,10 +193,10 @@ impl Voicing {
         }
     }
 
-    /// Moves every value by `step` (0 to 1) of the way to `target`.
+    /// Moves every value by `step` (0 to 1) of the way to `target`, and onto it once close enough.
     fn approach(&mut self, target: &Voicing, step: f64) {
         macro_rules! glide {
-            ($($field:ident),*) => { $( self.$field += (target.$field - self.$field) * step; )* };
+            ($($field:ident),*) => { $( self.$field = glide(self.$field, target.$field, step); )* };
         }
         glide!(
             drive,
@@ -382,6 +382,19 @@ const DRY_FOLLOWS_BELOW: f64 = 0.05;
 /// Below this reading (−50 VU) the track is considered silent.
 pub const SILENCE: f64 = 0.003;
 
+/// `value` moved by `step` (0 to 1) of the way to `target`. A glide of this kind never arrives: the
+/// value is put on its target once it is a millionth away, 120 dB below anything that can be heard,
+/// so that a control brought back to zero does switch its stage off.
+#[inline]
+fn glide(value: f64, target: f64, step: f64) -> f64 {
+    let gap = target - value;
+    if gap.abs() <= 1e-9 + 1e-6 * target.abs() {
+        target
+    } else {
+        value + gap * step
+    }
+}
+
 pub fn db_to_gain(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
@@ -541,8 +554,11 @@ impl Machine {
         let mut start = 0;
         while start < length {
             if self.remaining == 0 {
-                voicing.approach(&target, block_step);
-                curves = Curves::of(&voicing, self.sample_rate);
+                // Nothing to work out again while the controls stay where they are.
+                if voicing != target {
+                    voicing.approach(&target, block_step);
+                    curves = Curves::of(&voicing, self.sample_rate);
+                }
                 self.remaining = BLOCK;
             }
             let count = self.remaining.min(length - start);
@@ -552,9 +568,9 @@ impl Machine {
                 delays[n] = self
                     .transport
                     .next(voicing.flutter, voicing.flutter_rate, voicing.flutter_depth);
-                self.input_gain += (input_target - self.input_gain) * gain_step;
-                self.output_gain += (output_target - self.output_gain) * gain_step;
-                self.mix += (mix_target - self.mix) * gain_step;
+                self.input_gain = glide(self.input_gain, input_target, gain_step);
+                self.output_gain = glide(self.output_gain, output_target, gain_step);
+                self.mix = glide(self.mix, mix_target, gain_step);
                 gains[n] = (self.input_gain, self.output_gain, self.mix);
                 // The glue listens to the loudest track and treats them all alike, so that the
                 // stereo image does not move.
@@ -1026,6 +1042,29 @@ mod tests {
         for size in [1, 7, 16, 113] {
             assert!(render(size) == reference, "buffers of {size} samples");
         }
+    }
+
+    #[test]
+    fn the_controls_arrive_where_they_are_sent() {
+        let sample_rate = 48_000.0;
+        let mut machine = Machine::new(sample_rate, 1);
+        let silence = vec![0.0f32; 48_000];
+        let busy = Settings {
+            input_db: 6.0,
+            output_db: 3.0,
+            flutter: 1.0,
+            hiss: 1.0,
+            mix: 0.5,
+            glue: 1.0,
+            ..Settings::default()
+        };
+        run(&mut machine, &busy, &silence);
+        // Everything back to nothing: a second later the stages are switched off for good.
+        let bare = Settings { mix: 1.0, ..plain() };
+        run(&mut machine, &bare, &silence);
+        assert_eq!(machine.control.unwrap().0, Voicing::of(&bare, &machine.makeup));
+        assert_eq!((machine.input_gain, machine.output_gain, machine.mix), (1.0, 1.0, 1.0));
+        assert_eq!(machine.gain_reduction_db(), 0.0);
     }
 
     #[test]
