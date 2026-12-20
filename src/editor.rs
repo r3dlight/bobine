@@ -1,7 +1,7 @@
 //! Interface: the deck (reels, VU meters, heads) above the controls.
 
 use crate::i18n::{Lang, Strings};
-use crate::machine::{SILENCE, ZERO_VU};
+use crate::machine::{Settings, SILENCE, ZERO_VU};
 use crate::presets::{self, Preset, PRESETS};
 use crate::{BobineParams, Meters};
 use nih_plug::prelude::{Editor, Enum, EnumParam, Param, ParamSetter};
@@ -53,6 +53,9 @@ const LAMP_LEVEL: f32 = ZERO_VU as f32 * 6.31;
 const METER_FLOOR_DB: f32 = -48.0;
 const REDUCTION_FULL_DB: f32 = 12.0;
 
+/// Seconds between two repaints while nothing moves.
+const IDLE_REFRESH: f64 = 0.2;
+
 struct State {
     params: Arc<BobineParams>,
     meters: Arc<Meters>,
@@ -74,10 +77,19 @@ struct State {
     /// lately and for how long it has been held.
     reduction_bar: f32,
     reduction_hold: (f32, f32),
+    /// Whether something on the deck or in the meters is still moving in this frame.
+    moving: bool,
+    /// The controls as they were last drawn: the host may move them while nothing else does.
+    drawn: Option<(Settings, bool)>,
+    /// When a repaint was last asked for, on the clock of the interface.
+    painted: f64,
     /// `BOBINE_DEMO=1` moves the meters and the reels without a host, to work on the interface.
     demo: bool,
     /// `BOBINE_DEMO=menu` also keeps the preset menu open.
     demo_menu: bool,
+    /// `BOBINE_DEMO=still` stops the deck instead, as in a host whose transport is stopped (the
+    /// standalone binary always plays), to check that the interface comes to rest.
+    demo_still: bool,
 }
 
 fn stroke(width: f32, color: Color32) -> Stroke {
@@ -117,7 +129,11 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
             clipped: false,
             reduction_bar: 0.0,
             reduction_hold: (0.0, 0.0),
-            demo: std::env::var("BOBINE_DEMO").is_ok_and(|value| !value.is_empty()),
+            moving: false,
+            drawn: None,
+            painted: 0.0,
+            demo: std::env::var("BOBINE_DEMO").is_ok_and(|value| !value.is_empty() && value != "still"),
+            demo_still: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "still"),
             demo_menu: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "menu"),
         },
         |ctx, _| {
@@ -133,6 +149,9 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
                 .frame(egui::Frame::new().fill(FACE))
                 .show(ctx, |ui| {
                     state.text = Lang::from_setting(&state.params.language.read()).strings();
+                    let shown = (state.params.settings(), state.params.link.value());
+                    state.moving = state.demo || state.drawn != Some(shown);
+                    state.drawn = Some(shown);
                     let full = ui.max_rect();
                     let (header_rect, rest) = full.split_top_bottom_at_y(full.top() + HEADER);
                     let (deck_rect, rest) = rest.split_top_bottom_at_y(full.top() + DECK_BOTTOM);
@@ -148,8 +167,16 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
                         mix(TEXT_DIM, FACE, 0.25),
                     );
                 });
-            // The meters and the reels move without any user action.
-            ctx.request_repaint();
+            // The meters and the reels move without any user action: the interface is drawn again
+            // at once while they do. At rest it is only drawn a few times per second (the mouse and
+            // the keyboard wake it up by themselves). This function still runs at every frame of
+            // the window, so sound coming back is seen at once; asking at each of them for a later
+            // repaint would push it back for ever, hence the clock kept here.
+            let now = ctx.input(|input| input.time);
+            if state.moving || now - state.painted >= IDLE_REFRESH {
+                state.painted = now;
+                ctx.request_repaint();
+            }
         },
     )
 }
@@ -565,6 +592,9 @@ fn deck(ui: &mut egui::Ui, state: &mut State, rect: Rect) {
         peaks[track] = state.meters.peak[track].swap(0.0, Ordering::Relaxed);
     }
     let mut rolling = state.meters.rolling.load(Ordering::Relaxed);
+    if state.demo_still {
+        rolling = false;
+    }
     if state.demo {
         rolling = true;
         levels = [
@@ -591,6 +621,11 @@ fn deck(ui: &mut egui::Ui, state: &mut State, rect: Rect) {
     state.roll += (target - state.roll) * (1.0 - (-dt / 0.35).exp());
     for (angle, pack) in state.angles.iter_mut().zip(PACKS) {
         *angle = (*angle - state.roll * inches_per_second / (pack * INCHES_PER_POINT) * dt).rem_euclid(TAU);
+    }
+    // Still moving: the reels, a needle away from where it is going, a lamp going out.
+    state.moving |= rolling || state.roll > 0.002;
+    for track in 0..2 {
+        state.moving |= (levels[track] - state.needles[track]).abs() > 0.002 || state.lamps[track] > 0.0;
     }
 
     let painter = ui.painter().clone();
@@ -730,6 +765,7 @@ fn reduction_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
         }
     }
     let hold = *hold;
+    state.moving |= hold < 0.0;
 
     let rect = Rect::from_center_size(center, vec2(56.0, 5.0));
     let painter = ui.painter();
@@ -786,6 +822,7 @@ fn output_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
         }
     }
     let hold = *hold;
+    state.moving |= hold > METER_FLOOR_DB || state.output_bars.iter().any(|&bar| bar > METER_FLOOR_DB);
     state.clipped |= peaks[0].max(peaks[1]) > 1.0;
 
     let area = Rect::from_center_size(center + vec2(0.0, 6.0), vec2(70.0, 30.0));
