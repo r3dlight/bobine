@@ -35,7 +35,8 @@ Le signal suit le chemin d'une vraie machine :
    douceur, de la même façon sur les deux canaux : un taux de 3:1 au plus, un coude doux, une
    attaque de 3 ms qui laisse passer le tout début d'un coup, et un relâchement qui dépend du
    programme (un coup isolé est relâché en un dixième de seconde, un passage dense est tenu environ
-   une seconde, pour que le niveau ne pompe pas). Cet étage est un choix de conception, pas un
+   une seconde, pour que le niveau ne pompe pas). Elle n'écoute pas en dessous de 100 Hz : une note
+   de basse ou une grosse caisse ne fait pas baisser tout le mix. Cet étage est un choix de conception, pas un
    phénomène qui se produit sur l'oxyde.
 2. L'égalisation d'enregistrement relève les aigus avant la bande : ils saturent donc les premiers.
    C'est ce qui adoucit cymbales et sifflantes quand on pousse une bande.

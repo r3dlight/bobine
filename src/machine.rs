@@ -312,6 +312,8 @@ struct Track {
     body: Biquad,
     top: Biquad,
     hiss: Hiss,
+    /// What the glue hears of this track.
+    detector: Biquad,
     flutter: DelayLine,
     /// The untouched signal, delayed like the processed one.
     dry: DelayLine,
@@ -335,6 +337,7 @@ impl Track {
             &mut self.highs,
             &mut self.body,
             &mut self.top,
+            &mut self.detector,
         ] {
             filter.reset();
         }
@@ -369,10 +372,16 @@ pub struct Machine {
     /// How loud the loud passages of the track are, before the input gain (1 is 0 VU).
     loud: f64,
     glue: Glue,
+    /// The glue does not hear the lows: a bass note or a kick drum would otherwise pull the whole
+    /// mix down with it, and its own waveform would ripple the gain.
+    detector: Coeffs,
     /// Deepest gain reduction of the glue during the last call to [`process`](Self::process), in
     /// decibels.
     reduction: f32,
 }
+
+/// Corner of the high-pass filter (12 dB per octave) in front of the detector of the glue.
+const GLUE_LISTENS_ABOVE_HZ: f64 = 100.0;
 
 /// Share of the processed signal from which the untouched one follows the wow and flutter in full.
 /// Below it the swing is scaled down, to nothing at 0 %: the untouched signal alone has a fixed
@@ -432,6 +441,7 @@ impl Machine {
                     top: Biquad::default(),
                     // Each track has its own hiss, as on a real tape.
                     hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
+                    detector: Biquad::default(),
                     flutter: DelayLine::new(2 * flutter_delay),
                     // Long enough to follow the swing of the transport, see `DRY_FOLLOWS_BELOW`.
                     dry: DelayLine::new(latency + flutter_delay),
@@ -457,6 +467,7 @@ impl Machine {
             peaks: [0.0; 2],
             loud: 0.0,
             glue: Glue::new(sample_rate),
+            detector: Coeffs::highpass(sample_rate, GLUE_LISTENS_ABOVE_HZ, 0.707),
             reduction: 0.0,
         };
         machine.reset();
@@ -549,7 +560,6 @@ impl Machine {
         let mut squeeze = [1.0; BLOCK];
         self.peaks = [0.0; 2];
         self.reduction = 0.0;
-        let tracks = self.tracks.len();
 
         let mut start = 0;
         while start < length {
@@ -574,9 +584,11 @@ impl Machine {
                 gains[n] = (self.input_gain, self.output_gain, self.mix);
                 // The glue listens to the loudest track and treats them all alike, so that the
                 // stereo image does not move.
-                let level = channels.iter().take(tracks).fold(0.0f64, |loudest, channel| {
-                    loudest.max((channel[start + n] as f64).abs())
-                });
+                let mut level = 0.0f64;
+                for (track, channel) in self.tracks.iter_mut().zip(channels.iter()) {
+                    let heard = track.detector.process(&self.detector, channel[start + n] as f64);
+                    level = level.max(heard.abs());
+                }
                 squeeze[n] = self.glue.next(level * self.input_gain / ZERO_VU, voicing.glue);
                 self.reduction = self.reduction.min(self.glue.reduction_db() as f32);
             }
@@ -874,6 +886,25 @@ mod tests {
         let alone = level(&right, sample_rate, 700.0);
         let difference = 20.0 * (together / alone).log10();
         assert!((difference + 6.0).abs() < 1.0, "{difference} dB");
+    }
+
+    #[test]
+    fn the_glue_does_not_follow_the_bass() {
+        let sample_rate = 48_000.0;
+        let glued = Settings { glue: 1.0, ..plain() };
+        // 12 dB over 0 VU, which a note in the mids is held down 6 dB for.
+        let reduction = |frequency: f64| {
+            let mut machine = Machine::new(sample_rate, 1);
+            run(
+                &mut machine,
+                &glued,
+                &sine(sample_rate, frequency, ZERO_VU * 3.981, 2.0),
+            );
+            machine.gain_reduction_db()
+        };
+        assert!(reduction(40.0) > -0.3, "40 Hz: {} dB", reduction(40.0));
+        assert!(reduction(60.0) > -2.0, "60 Hz: {} dB", reduction(60.0));
+        assert!((reduction(400.0) + 6.0).abs() < 0.8, "400 Hz: {} dB", reduction(400.0));
     }
 
     #[test]

@@ -5,6 +5,10 @@
 //! soft knee, and a release that depends on the programme. A lone hit is let go at once; a dense
 //! passage is held down steadily, so that the level does not pump.
 //!
+//! The level it is given is that of the track above 100 Hz (the filter is in [`crate::machine`]): a
+//! bass note or a kick drum does not pull the whole mix down, and the gain does not ripple with a
+//! low waveform.
+//!
 //! It is a design choice, not a model of something that happens on the oxide.
 
 /// Level above which the compression sets in, in decibels over the peak of a sine at 0 VU. Music

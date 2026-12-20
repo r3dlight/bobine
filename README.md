@@ -33,7 +33,8 @@ The signal follows the path of a real machine:
 1. **Input** sets how hard the tape is driven. **Glue** then compresses that level gently, the
    same way on both channels: a ratio of 3:1 at most, a soft knee, a 3 ms attack that lets the very
    start of a hit through, and a release that depends on the programme (a lone hit is let go in a
-   tenth of a second, a dense passage is held for about a second, so the level does not pump). This
+   tenth of a second, a dense passage is held for about a second, so the level does not pump). It
+   does not listen below 100 Hz, so a bass note or a kick drum does not pull the mix down. This
    stage is a design choice, not something that happens on the oxide.
 2. The record equalisation lifts the highs before the tape, so that they saturate first. This is
    what softens cymbals and sibilance when a tape is pushed.
