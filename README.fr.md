@@ -67,7 +67,7 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 
 | Réglage | Effet |
 |---|---|
-| **Entrée** | Niveau envoyé sur la bande, de −12 à +24 dB. Les vumètres l'affichent : autour de 0 VU pour une couleur légère, +3 et plus pour saturer. Le voyant d'un vumètre s'allume 9 dB au-dessus de 0 VU. **Si les aiguilles restent à gauche, la bande ne fait presque rien** : montez Entrée, ou cliquez sur **Auto**. |
+| **Entrée** | Niveau envoyé sur la bande, de −12 à +24 dB. Les vumètres l'affichent : autour de 0 VU pour une couleur légère, +3 et plus pour saturer. Le voyant d'un vumètre s'allume quand les crêtes atteignent 16 dB au-dessus de 0 VU (−2 dBFS sur la bande) : éteint au niveau de travail, allumé quand la bande est franchement poussée. **Si les aiguilles restent à gauche, la bande ne fait presque rien** : montez Entrée, ou cliquez sur **Auto**. |
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
@@ -130,8 +130,9 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 
 ## Compatibilité
 
-Bobine est un plugin CLAP et VST3 pour pistes mono et stéréo. **Seul Linux x86-64 a été compilé** ;
-aucun hôte n'a encore été essayé. Il faut X11 ou XWayland, et OpenGL. Le cadre utilisé (nih-plug)
+Bobine est un plugin CLAP et VST3 pour pistes mono et stéréo. **Seul Linux x86-64 a été compilé**,
+et le seul hôte essayé est Bitwig Studio, avec le plugin CLAP (voir l'état du projet plus haut) ; le
+plugin VST3 n'a été chargé dans aucun hôte. Il faut X11 ou XWayland, et OpenGL. Le cadre utilisé (nih-plug)
 gère aussi Windows et macOS, où le plugin n'a jamais été compilé.
 
 ## Installation depuis les sources

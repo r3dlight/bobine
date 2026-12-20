@@ -64,7 +64,7 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 
 | Control | Effect |
 |---|---|
-| **Input** | Level sent to the tape, −12 to +24 dB. The meters show it: around 0 VU for a light colour, +3 and above to saturate. The lamp of a meter lights up 9 dB above 0 VU. **If the needles stay to the left, the tape does almost nothing**: raise Input, or click **Auto**. |
+| **Input** | Level sent to the tape, −12 to +24 dB. The meters show it: around 0 VU for a light colour, +3 and above to saturate. The lamp of a meter lights up when the peaks reach 16 dB above 0 VU (−2 dBFS on the tape): off at the working level, on when the tape is pushed hard. **If the needles stay to the left, the tape does almost nothing**: raise Input, or click **Auto**. |
 | **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
@@ -124,8 +124,9 @@ they were set from figures and have not been tuned by ear yet.
 
 ## Compatibility
 
-Bobine is a CLAP and VST3 plugin for mono and stereo tracks. **Only Linux x86-64 has been built**;
-no host has been tried yet. X11 or XWayland is required, and OpenGL. The framework (nih-plug) also
+Bobine is a CLAP and VST3 plugin for mono and stereo tracks. **Only Linux x86-64 has been built**,
+and the only host tried is Bitwig Studio, with the CLAP plugin (see the project status above); the
+VST3 plugin has not been loaded in any host. X11 or XWayland is required, and OpenGL. The framework (nih-plug) also
 supports Windows and macOS, where the plugin has never been built.
 
 ## Installation from source

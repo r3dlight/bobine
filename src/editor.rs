@@ -43,9 +43,10 @@ const REEL: f32 = 92.0;
 const PACKS: [f32; 2] = [74.0, 56.0];
 /// The reel stands for a 10.5 inch one: inches per point.
 const INCHES_PER_POINT: f32 = 5.25 / REEL;
-/// Level that lights the lamp of a meter: 9 dB above 0 VU, where the reference tape reaches about
-/// 3 % of distortion.
-const LAMP_LEVEL: f32 = ZERO_VU as f32 * 2.818;
+/// Peak level that lights the lamp of a meter: 16 dB above the peak of a sine at 0 VU, −2 dBFS on
+/// the tape, where the reference tape holds a peak down by some 3 dB. Music that reads 0 VU peaks some 10 dB
+/// above it, so the lamp stays off at the working level and comes on when the tape is pushed.
+const LAMP_LEVEL: f32 = ZERO_VU as f32 * 6.31;
 
 struct State {
     params: Arc<BobineParams>,
@@ -550,7 +551,7 @@ fn deck(ui: &mut egui::Ui, state: &mut State, rect: Rect) {
             0.86 + 0.2 * (time * 2.3).sin() * (time * 0.7).cos(),
             0.74 + 0.22 * (time * 1.9 + 1.0).sin() * (time * 0.9).cos(),
         ];
-        peaks = [if (time * 0.5).sin() > 0.8 { 0.5 } else { 0.0 }, 0.0];
+        peaks = [if (time * 0.5).sin() > 0.8 { 0.9 } else { 0.0 }, 0.0];
     }
     for track in 0..2 {
         // The audio thread already gives the meter its 300 ms; this only smooths between frames.

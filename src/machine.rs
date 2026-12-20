@@ -25,8 +25,8 @@ use crate::tape::{Tape, TapeParams};
 /// Peak amplitude of a sine at 0 VU: −18 dBFS.
 pub const ZERO_VU: f64 = 0.125_892_541;
 
-/// Field on the tape per unit of input for the reference tape: about 0.4 % of third harmonic at
-/// 0 VU and 3 % nine decibels above.
+/// Field on the tape per unit of input for the reference tape: about 0.8 % of third harmonic at
+/// 0 VU and 2.7 % nine decibels above (measured through the whole machine).
 const DRIVE: f64 = 3.8;
 
 /// The controls are followed in steps of this many samples.
