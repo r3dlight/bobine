@@ -369,6 +369,9 @@ pub struct Machine {
     /// Highest level sent to the tape during the last call to [`process`](Self::process), per track
     /// (1 is full scale).
     peaks: [f32; 2],
+    /// Highest level at the output during the last call to [`process`](Self::process), per track
+    /// (1 is full scale).
+    output_peaks: [f32; 2],
     /// How loud the loud passages of the track are, before the input gain (1 is 0 VU).
     loud: f64,
     glue: Glue,
@@ -465,6 +468,7 @@ impl Machine {
             output_gain: 1.0,
             mix: 1.0,
             peaks: [0.0; 2],
+            output_peaks: [0.0; 2],
             loud: 0.0,
             glue: Glue::new(sample_rate),
             detector: Coeffs::highpass(sample_rate, GLUE_LISTENS_ABOVE_HZ, 0.707),
@@ -493,6 +497,7 @@ impl Machine {
         self.control = None;
         self.remaining = 0;
         self.peaks = [0.0; 2];
+        self.output_peaks = [0.0; 2];
         self.loud = 0.0;
         self.glue.reset();
         self.reduction = 0.0;
@@ -520,6 +525,12 @@ impl Machine {
 
     pub fn peak(&self, track: usize) -> f32 {
         self.peaks.get(track).copied().unwrap_or(0.0)
+    }
+
+    /// Highest level at the output of a track during the last call to [`process`](Self::process);
+    /// 1 is full scale.
+    pub fn output_peak(&self, track: usize) -> f32 {
+        self.output_peaks.get(track).copied().unwrap_or(0.0)
     }
 
     /// Processes the channels in place. Channels beyond the number the machine was built for are
@@ -559,6 +570,7 @@ impl Machine {
         let mut gains = [(0.0, 0.0, 0.0); BLOCK];
         let mut squeeze = [1.0; BLOCK];
         self.peaks = [0.0; 2];
+        self.output_peaks = [0.0; 2];
         self.reduction = 0.0;
 
         let mut start = 0;
@@ -598,6 +610,7 @@ impl Machine {
             let interpolator = &self.interpolator;
             for (index, (track, channel)) in self.tracks.iter_mut().zip(channels.iter_mut()).enumerate() {
                 let mut peak: f64 = 0.0;
+                let mut output_peak: f32 = 0.0;
                 for (n, sample) in channel[start..end].iter_mut().enumerate() {
                     let (input_gain, output_gain, mix) = gains[n];
                     let dry = *sample as f64;
@@ -637,9 +650,13 @@ impl Machine {
                         0.0
                     };
                     *sample = (output_gain * (dry + (wet - dry) * mix)) as f32;
+                    output_peak = output_peak.max(sample.abs());
                 }
                 if let Some(slot) = self.peaks.get_mut(index) {
-                    *slot = peak as f32;
+                    *slot = slot.max(peak as f32);
+                }
+                if let Some(slot) = self.output_peaks.get_mut(index) {
+                    *slot = slot.max(output_peak);
                 }
             }
             self.remaining -= count;
@@ -1017,6 +1034,27 @@ mod tests {
         let mut machine = Machine::new(sample_rate, 1);
         run(&mut machine, &louder, &sine(sample_rate, 1_000.0, ZERO_VU, 1.0));
         assert!((20.0 * (machine.vu(0) as f64).log10() - 6.0).abs() < 0.2);
+    }
+
+    #[test]
+    fn the_output_peak_is_that_of_the_last_call() {
+        let sample_rate = 48_000.0;
+        let settings = Settings {
+            output_db: 6.0,
+            ..plain()
+        };
+        let mut machine = Machine::new(sample_rate, 2);
+        let mut left = sine(sample_rate, 1_000.0, 0.5, 0.5);
+        let mut right = vec![0.0f32; left.len()];
+        machine.process(&settings, &mut [&mut left, &mut right]);
+        let highest = left.iter().fold(0.0f32, |peak, y| peak.max(y.abs()));
+        assert!(highest > 0.7, "{highest}");
+        assert_eq!(machine.output_peak(0), highest);
+        assert_eq!(machine.output_peak(1), 0.0);
+        // The peak to the tape is also the highest of the whole call, not of its last block.
+        assert!((machine.peak(0) - 0.5).abs() < 1e-3, "{}", machine.peak(0));
+        machine.process(&settings, &mut [&mut [0.0; 64], &mut [0.0; 64]]);
+        assert!(machine.output_peak(0) < highest);
     }
 
     #[test]

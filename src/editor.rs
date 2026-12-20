@@ -48,6 +48,11 @@ const INCHES_PER_POINT: f32 = 5.25 / REEL;
 /// above it, so the lamp stays off at the working level and comes on when the tape is pushed.
 const LAMP_LEVEL: f32 = ZERO_VU as f32 * 6.31;
 
+/// Bottom of the output meter, in dBFS, and gain reduction that fills the bar of the glue, in
+/// decibels.
+const METER_FLOOR_DB: f32 = -48.0;
+const REDUCTION_FULL_DB: f32 = 12.0;
+
 struct State {
     params: Arc<BobineParams>,
     meters: Arc<Meters>,
@@ -59,6 +64,16 @@ struct State {
     /// Rotation of the reels, in radians, and how fast they turn (0 stopped, 1 at speed).
     angles: [f32; 2],
     roll: f32,
+    /// Output level of each track, in dBFS: what the bars show, falling back steadily.
+    output_bars: [f32; 2],
+    /// Highest output level lately, in dBFS, and for how long it has been held.
+    output_hold: (f32, f32),
+    /// Whether the output went over full scale since the light was last put out.
+    clipped: bool,
+    /// Gain reduction of the glue, in decibels (0 or less): what the bar shows, then the deepest
+    /// lately and for how long it has been held.
+    reduction_bar: f32,
+    reduction_hold: (f32, f32),
     /// `BOBINE_DEMO=1` moves the meters and the reels without a host, to work on the interface.
     demo: bool,
     /// `BOBINE_DEMO=menu` also keeps the preset menu open.
@@ -97,6 +112,11 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
             lamps: [0.0; 2],
             angles: [0.0, 0.9],
             roll: 0.0,
+            output_bars: [METER_FLOOR_DB; 2],
+            output_hold: (METER_FLOOR_DB, 0.0),
+            clipped: false,
+            reduction_bar: 0.0,
+            reduction_hold: (0.0, 0.0),
             demo: std::env::var("BOBINE_DEMO").is_ok_and(|value| !value.is_empty()),
             demo_menu: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "menu"),
         },
@@ -666,6 +686,167 @@ fn deck(ui: &mut egui::Ui, state: &mut State, rect: Rect) {
     }
 }
 
+/// A level in decibels with a typographic sign, as the knobs show theirs.
+fn signed_db(db: f32) -> String {
+    let rounded = (db * 10.0).round() / 10.0;
+    if rounded > 0.0 {
+        format!("+{rounded:.1} dB")
+    } else if rounded < 0.0 {
+        format!("−{:.1} dB", -rounded)
+    } else {
+        "0.0 dB".to_owned()
+    }
+}
+
+/// The groove of a small horizontal meter, then its lit part between two positions (0 at the left
+/// end, 1 at the right end).
+fn draw_bar(painter: &egui::Painter, rect: Rect, from: f32, to: f32, color: Color32) {
+    painter.rect_filled(rect, 2.0, Color32::from_rgb(22, 20, 18));
+    let at = |position: f32| rect.left() + rect.width() * position.clamp(0.0, 1.0);
+    if at(to) - at(from) > 0.5 {
+        let lit = Rect::from_min_max(pos2(at(from), rect.top()), pos2(at(to), rect.bottom()));
+        painter.rect_filled(lit, 2.0, color);
+    }
+}
+
+/// Under the Glue knob: how much the glue is bringing the level down. The bar grows from the right,
+/// as the needle of a gain reduction meter falls back from its rest.
+fn reduction_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
+    let dt = ui.input(|input| input.stable_dt).min(0.1);
+    let mut reduction = state.meters.reduction.swap(0.0, Ordering::Relaxed).min(0.0);
+    if state.demo {
+        let time = ui.input(|input| input.time) as f32;
+        reduction = -3.2 - 2.4 * (time * 1.7).sin() * (time * 0.6).cos();
+    }
+    // Down at once, back up at 20 dB per second; the mark waits a second and a half, then follows.
+    state.reduction_bar = reduction.min(state.reduction_bar + 20.0 * dt).min(0.0);
+    let (hold, age) = &mut state.reduction_hold;
+    if state.reduction_bar <= *hold {
+        (*hold, *age) = (state.reduction_bar, 0.0);
+    } else {
+        *age += dt;
+        if *age > 1.5 {
+            *hold = (*hold + 12.0 * dt).min(state.reduction_bar);
+        }
+    }
+    let hold = *hold;
+
+    let rect = Rect::from_center_size(center, vec2(56.0, 5.0));
+    let painter = ui.painter();
+    let position = |db: f32| 1.0 + db / REDUCTION_FULL_DB;
+    draw_bar(painter, rect, position(state.reduction_bar), 1.0, AMBER);
+    if hold < -0.1 {
+        let x = rect.left() + rect.width() * position(hold).clamp(0.0, 1.0);
+        painter.line_segment(
+            [pos2(x, rect.top() - 1.5), pos2(x, rect.bottom() + 1.5)],
+            stroke(1.5, TEXT),
+        );
+        painter.text(
+            center + vec2(0.0, 15.0),
+            Align2::CENTER_CENTER,
+            signed_db(hold),
+            FontId::proportional(11.0),
+            AMBER,
+        );
+    }
+    let area = Rect::from_center_size(center + vec2(0.0, 6.0), vec2(70.0, 30.0));
+    ui.interact(area, ui.id().with("reduction meter"), Sense::hover())
+        .on_hover_text(state.text.reduction_tip);
+}
+
+/// Under the Output knob: the peak level of each track, the highest lately as a figure, and a
+/// light that stays on once the output went over full scale.
+fn output_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
+    let dt = ui.input(|input| input.stable_dt).min(0.1);
+    let mono = state.meters.mono.load(Ordering::Relaxed);
+    let mut peaks = [0.0f32; 2];
+    for (peak, shared) in peaks.iter_mut().zip(&state.meters.output) {
+        *peak = shared.swap(0.0, Ordering::Relaxed);
+    }
+    if state.demo {
+        let time = ui.input(|input| input.time) as f32;
+        peaks = [
+            0.42 + 0.3 * (time * 2.3).sin() * (time * 0.7).cos(),
+            0.36 + 0.28 * (time * 1.9 + 1.0).sin() * (time * 0.9).cos(),
+        ];
+    }
+    let decibels = peaks.map(|peak| (20.0 * peak.max(1e-6).log10()).max(METER_FLOOR_DB));
+    // Up at once, down at 30 dB per second; the figure waits two seconds, then follows.
+    for (bar, level) in state.output_bars.iter_mut().zip(decibels) {
+        *bar = level.max(*bar - 30.0 * dt).max(METER_FLOOR_DB);
+    }
+    let highest = decibels[0].max(decibels[1]);
+    let (hold, age) = &mut state.output_hold;
+    if highest >= *hold {
+        (*hold, *age) = (highest, 0.0);
+    } else {
+        *age += dt;
+        if *age > 2.0 {
+            *hold = (*hold - 30.0 * dt).max(highest);
+        }
+    }
+    let hold = *hold;
+    state.clipped |= peaks[0].max(peaks[1]) > 1.0;
+
+    let area = Rect::from_center_size(center + vec2(0.0, 6.0), vec2(70.0, 30.0));
+    let response = ui.interact(area, ui.id().with("output meter"), Sense::click());
+    if response.clicked() {
+        state.clipped = false;
+        state.output_hold = (METER_FLOOR_DB, 0.0);
+    }
+    let response = response.on_hover_text(state.text.output_meter_tip);
+
+    let painter = ui.painter();
+    let position = |db: f32| 1.0 - db / METER_FLOOR_DB;
+    // The last 6 dB before full scale are drawn hotter.
+    let hot = mix(AMBER, RED, 0.75);
+    let rows: &[(usize, f32)] = if mono { &[(0, 0.0)] } else { &[(0, -3.5), (1, 3.5)] };
+    for &(track, offset) in rows {
+        let rect = Rect::from_center_size(center + vec2(-5.0, offset), vec2(46.0, if mono { 5.0 } else { 4.0 }));
+        let level = position(state.output_bars[track]);
+        draw_bar(painter, rect, 0.0, level, AMBER);
+        if level > position(-6.0) {
+            let from = rect.left() + rect.width() * position(-6.0);
+            let to = rect.left() + rect.width() * level.min(1.0);
+            painter.rect_filled(
+                Rect::from_min_max(pos2(from, rect.top()), pos2(to, rect.bottom())),
+                2.0,
+                hot,
+            );
+        }
+    }
+    // The light, at the hot end of the bars.
+    let light = center + vec2(24.0, 0.0);
+    if state.clipped {
+        painter.circle_filled(light, 6.5, Color32::from_rgba_unmultiplied(255, 70, 40, 60));
+    }
+    painter.circle_filled(
+        light,
+        3.5,
+        if state.clipped {
+            Color32::from_rgb(255, 84, 52)
+        } else if response.hovered() {
+            Color32::from_rgb(112, 44, 34)
+        } else {
+            Color32::from_rgb(84, 38, 30)
+        },
+    );
+    painter.circle_stroke(light, 3.5, stroke(1.0, Color32::from_rgb(22, 20, 18)));
+    if hold > METER_FLOOR_DB + 0.05 {
+        painter.text(
+            center + vec2(0.0, 15.0),
+            Align2::CENTER_CENTER,
+            signed_db(hold),
+            FontId::proportional(11.0),
+            if state.clipped {
+                Color32::from_rgb(255, 110, 84)
+            } else {
+                TEXT_DIM
+            },
+        );
+    }
+}
+
 /// Wheel notches turned over a control during this frame.
 fn wheel_notches(ui: &egui::Ui) -> f32 {
     ui.input(|input| {
@@ -928,17 +1109,7 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         setter.end_set_parameter(&params.input);
     }
     knob(ui, setter, &params.glue, pos2(x(1), y), text.glue, text.glue_tip, false);
-    // Under it, how much the glue is bringing the level down.
-    let reduction = state.meters.reduction.load(Ordering::Relaxed);
-    if reduction < -0.2 {
-        ui.painter().text(
-            pos2(x(1), y + 78.0),
-            Align2::CENTER_CENTER,
-            format!("−{:.1} dB", -reduction),
-            FontId::proportional(11.5),
-            AMBER,
-        );
-    }
+    reduction_meter(ui, state, pos2(x(1), y + 75.0));
     knob(
         ui,
         setter,
@@ -975,4 +1146,5 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         text.output_tip
     };
     knob(ui, setter, &params.output, pos2(x(8), y), text.output, output_tip, true);
+    output_meter(ui, state, pos2(x(8), y + 75.0));
 }

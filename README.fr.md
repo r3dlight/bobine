@@ -72,14 +72,14 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
-| **Colle** | Compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Elle commence quelques décibels au-dessus de 0 VU, donc elle agit davantage quand Entrée monte. Le chiffre sous le bouton indique la réduction en décibels. |
+| **Colle** | Compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Elle commence quelques décibels au-dessus de 0 VU, donc elle agit davantage quand Entrée monte. La barre sous le bouton indique la réduction (pleine à 12 dB) et garde un instant la plus forte, avec son chiffre. |
 | **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
 | **Pleurage** | Pleurage et scintillement. À 100 % la vitesse varie d'environ 0,3 % ; 15 % correspond à une machine en bon état. |
 | **Souffle** | D'environ −96 dBFS à −56 dBFS. À 0 % il est coupé. |
 | **Mix** | Part du signal traité. Le signal d'origine est retardé d'autant et, dès qu'il est mélangé au signal traité, suit le même pleurage : pas de filtrage en peigne. À 0 % il ressort intact. |
-| **Sortie** | Niveau de sortie, de −24 à +12 dB. |
+| **Sortie** | Niveau de sortie, de −24 à +12 dB. L'indicateur sous le bouton montre le niveau de crête de chaque canal, de −48 à 0 dBFS, et garde un instant le plus haut ; son voyant rouge reste allumé dès que la sortie a dépassé 0 dBFS, jusqu'à ce qu'on clique dessus. |
 
 Glissez un bouton vers le haut ou le bas pour le tourner ; tenez Maj pour un réglage fin ;
 double-cliquez pour revenir à la valeur par défaut ; la molette avance pas à pas. Tous les réglages

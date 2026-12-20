@@ -69,14 +69,14 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 | **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
-| **Glue** | Compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). It sets in a few decibels above 0 VU, so it does more as Input goes up. The figure under the knob shows the reduction in decibels. |
+| **Glue** | Compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). It sets in a few decibels above 0 VU, so it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
 | **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
 | **Wow** | Wow and flutter. At 100 % the speed wanders by about 0.3 %; 15 % is a machine in good order. |
 | **Hiss** | From about −96 dBFS to −56 dBFS. At 0 % it is switched off. |
 | **Mix** | Share of the processed signal. The dry signal is delayed by as much and, once blended in, follows the same wow and flutter, so nothing combs. At 0 % it comes out untouched. |
-| **Output** | Output level, −24 to +12 dB. |
+| **Output** | Output level, −24 to +12 dB. The meter under the knob shows the peak level of each channel from −48 to 0 dBFS and holds the highest for a moment; its red light stays on once the output has gone over 0 dBFS, until it is clicked. |
 
 Drag a knob up or down to turn it; hold Shift for a fine setting; double-click for the default
 value; the mouse wheel moves step by step. Every control can be automated by the host.

@@ -34,8 +34,10 @@ pub struct Meters {
     /// How loud the loud passages of the track are, before the input gain; 1 is 0 VU, 0 until
     /// something was played.
     pub source: AtomicF32,
-    /// Gain reduction of the glue during the last block, in decibels (0 or less).
+    /// Deepest gain reduction of the glue lately, in decibels (0 or less).
     pub reduction: AtomicF32,
+    /// Highest level at the output lately on each track; 1 is full scale.
+    pub output: [AtomicF32; 2],
 }
 
 pub struct Bobine {
@@ -273,17 +275,23 @@ impl Plugin for Bobine {
             let vu = self.machine.vu(track);
             sounding |= vu > 0.003;
             self.meters.vu[track].store(vu, Ordering::Relaxed);
-            // The interface takes the peak and puts zero back, so that none is missed between two
+            // The interface takes the peaks and puts zero back, so that none is missed between two
             // of its frames.
             let peak = self.machine.peak(track);
             if peak > self.meters.peak[track].load(Ordering::Relaxed) {
                 self.meters.peak[track].store(peak, Ordering::Relaxed);
             }
+            let output = self.machine.output_peak(track);
+            if output > self.meters.output[track].load(Ordering::Relaxed) {
+                self.meters.output[track].store(output, Ordering::Relaxed);
+            }
         }
         self.meters.source.store(self.machine.source_level(), Ordering::Relaxed);
-        self.meters
-            .reduction
-            .store(self.machine.gain_reduction_db(), Ordering::Relaxed);
+        // Likewise for the deepest reduction.
+        let reduction = self.machine.gain_reduction_db();
+        if reduction < self.meters.reduction.load(Ordering::Relaxed) {
+            self.meters.reduction.store(reduction, Ordering::Relaxed);
+        }
         self.meters
             .rolling
             .store(context.transport().playing || sounding, Ordering::Relaxed);
