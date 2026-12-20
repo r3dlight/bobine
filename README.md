@@ -74,7 +74,7 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
 | **Wow** | Wow and flutter. At 100 % the speed wanders by about 0.3 %; 15 % is a machine in good order. |
 | **Hiss** | From about −96 dBFS to −56 dBFS. At 0 % it is switched off. |
-| **Mix** | Share of the processed signal. The dry signal is delayed by as much, so nothing combs. |
+| **Mix** | Share of the processed signal. The dry signal is delayed by as much and, once blended in, follows the same wow and flutter, so nothing combs. At 0 % it comes out untouched. |
 | **Output** | Output level, −24 to +12 dB. |
 
 Drag a knob up or down to turn it; hold Shift for a fine setting; double-click for the default

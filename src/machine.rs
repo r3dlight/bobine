@@ -13,7 +13,8 @@
 //!    in the lows and a rolloff below it;
 //! 7. tape hiss;
 //! 8. wow and flutter ([`crate::flutter`]);
-//! 9. blend with the untouched signal (delayed by as much), then output gain.
+//! 9. blend with the untouched signal (delayed by as much, wow and flutter included), then output
+//!    gain.
 
 use crate::filters::{Biquad, Coeffs};
 use crate::flutter::{DelayLine, Transport, BASE_DELAY_SECONDS};
@@ -349,6 +350,8 @@ pub struct Machine {
     tracks: Vec<Track>,
     transport: Transport,
     latency: usize,
+    /// Delay the wow and flutter swing around, in samples.
+    flutter_delay: f64,
     makeup: [f64; 3],
     /// `None` until the first block, which starts on its target instead of gliding to it.
     voicing: Option<Voicing>,
@@ -365,6 +368,11 @@ pub struct Machine {
     /// decibels.
     reduction: f32,
 }
+
+/// Share of the processed signal from which the untouched one follows the wow and flutter in full.
+/// Below it the swing is scaled down, to nothing at 0 %: the untouched signal alone has a fixed
+/// delay, and so little of the processed one cannot comb by more than a fraction of a decibel.
+const DRY_FOLLOWS_BELOW: f64 = 0.05;
 
 /// Below this reading (−50 VU) the track is considered silent.
 pub const SILENCE: f64 = 0.003;
@@ -407,7 +415,8 @@ impl Machine {
                     // Each track has its own hiss, as on a real tape.
                     hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
                     flutter: DelayLine::new(2 * flutter_delay),
-                    dry: DelayLine::new(latency),
+                    // Long enough to follow the swing of the transport, see `DRY_FOLLOWS_BELOW`.
+                    dry: DelayLine::new(latency + flutter_delay),
                     vu: 0.0,
                     source_vu: 0.0,
                 }
@@ -419,6 +428,7 @@ impl Machine {
             tracks,
             transport: Transport::new(sample_rate),
             latency,
+            flutter_delay: flutter_delay as f64,
             makeup: makeup_gains(),
             voicing: None,
             input_gain: 1.0,
@@ -539,6 +549,7 @@ impl Machine {
             }
 
             let latency = self.latency as f64;
+            let base = self.flutter_delay;
             for (index, (track, channel)) in self.tracks.iter_mut().zip(channels.iter_mut()).enumerate() {
                 let mut peak: f64 = 0.0;
                 for (n, sample) in channel[start..end].iter_mut().enumerate() {
@@ -570,7 +581,10 @@ impl Machine {
                     // Both delays count from the sample that was just pushed.
                     track.flutter.push(x);
                     let wet = track.flutter.read(delays[n]);
-                    let dry = track.dry.read(latency);
+                    // Blended with the processed signal, the untouched one follows the same swing
+                    // of the transport: a fixed delay against a wandering one would comb.
+                    let follow = (mix / DRY_FOLLOWS_BELOW).min(1.0);
+                    let dry = track.dry.read(latency + follow * (delays[n] - base));
                     *sample = (output_gain * (dry + (wet - dry) * mix)) as f32;
                 }
                 if let Some(slot) = self.peaks.get_mut(index) {
@@ -657,6 +671,32 @@ mod tests {
                 assert_eq!(output[n], input[n - latency], "{sample_rate} Hz, sample {n}");
             }
         }
+    }
+
+    /// Lowest and highest level of `signal` over windows of 10 ms, in its second half.
+    fn envelope(signal: &[f32], sample_rate: f64) -> (f64, f64) {
+        let window = (0.010 * sample_rate) as usize;
+        signal[signal.len() / 2..]
+            .chunks_exact(window)
+            .map(|chunk| (chunk.iter().map(|&y| (y as f64).powi(2)).sum::<f64>() / window as f64).sqrt())
+            .fold((f64::MAX, 0.0f64), |(low, high), rms| (low.min(rms), high.max(rms)))
+    }
+
+    #[test]
+    fn a_partial_blend_does_not_comb_under_wow_and_flutter() {
+        // The swing of the transport reaches tens of samples: against a dry signal with a fixed
+        // delay, a notch would sweep through 8 kHz and the level would dip by more than 10 dB.
+        let sample_rate = 48_000.0;
+        let settings = Settings {
+            flutter: 1.0,
+            mix: 0.4,
+            ..plain()
+        };
+        let mut machine = Machine::new(sample_rate, 1);
+        let output = run(&mut machine, &settings, &sine(sample_rate, 8_000.0, 0.01, 6.0));
+        let (low, high) = envelope(&output, sample_rate);
+        let ripple = 20.0 * (high / low).log10();
+        assert!(ripple < 1.0, "the level moves by {ripple} dB");
     }
 
     #[test]

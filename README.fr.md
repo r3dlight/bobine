@@ -77,7 +77,7 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
 | **Pleurage** | Pleurage et scintillement. À 100 % la vitesse varie d'environ 0,3 % ; 15 % correspond à une machine en bon état. |
 | **Souffle** | D'environ −96 dBFS à −56 dBFS. À 0 % il est coupé. |
-| **Mix** | Part du signal traité. Le signal d'origine est retardé d'autant : pas de filtrage en peigne. |
+| **Mix** | Part du signal traité. Le signal d'origine est retardé d'autant et, dès qu'il est mélangé au signal traité, suit le même pleurage : pas de filtrage en peigne. À 0 % il ressort intact. |
 | **Sortie** | Niveau de sortie, de −24 à +12 dB. |
 
 Glissez un bouton vers le haut ou le bas pour le tourner ; tenez Maj pour un réglage fin ;
