@@ -179,11 +179,12 @@ impl DelayLine {
         let samples = &self.buffer[oldest..oldest + span];
         // Four sums side by side, which the processor can run at once.
         let mut sums = [0.0; 4];
-        for ((x, a), b) in samples
-            .chunks_exact(4)
-            .zip(near.chunks_exact(4))
-            .zip(far.chunks_exact(4))
-        {
+        let (samples, near, far) = (
+            samples.as_chunks::<4>().0,
+            near.as_chunks::<4>().0,
+            far.as_chunks::<4>().0,
+        );
+        for ((x, a), b) in samples.iter().zip(near).zip(far) {
             for k in 0..4 {
                 sums[k] += x[k] * (a[k] + blend * (b[k] - a[k]));
             }
