@@ -354,8 +354,12 @@ pub struct Machine {
     /// Delay the wow and flutter swing around, in samples.
     flutter_delay: f64,
     makeup: [f64; 3],
-    /// `None` until the first block, which starts on its target instead of gliding to it.
-    voicing: Option<Voicing>,
+    /// The voicing and its curves, which follow the controls once every [`BLOCK`] samples. `None`
+    /// until the first block, which starts on its target instead of gliding to it.
+    control: Option<(Voicing, Curves)>,
+    /// Samples left before they are brought up to date. It runs on from one call to the next, so
+    /// that the size of the buffers of the host changes nothing.
+    remaining: usize,
     input_gain: f64,
     output_gain: f64,
     mix: f64,
@@ -432,7 +436,8 @@ impl Machine {
             latency,
             flutter_delay: flutter_delay as f64,
             makeup: makeup_gains(),
-            voicing: None,
+            control: None,
+            remaining: 0,
             input_gain: 1.0,
             output_gain: 1.0,
             mix: 1.0,
@@ -461,7 +466,8 @@ impl Machine {
             track.reset(&tape);
         }
         self.transport.reset();
-        self.voicing = None;
+        self.control = None;
+        self.remaining = 0;
         self.peaks = [0.0; 2];
         self.loud = 0.0;
         self.glue.reset();
@@ -506,15 +512,15 @@ impl Machine {
         let input_target = db_to_gain(settings.input_db);
         let output_target = db_to_gain(settings.output_db);
         let mix_target = settings.mix.clamp(0.0, 1.0);
-        let first = self.voicing.is_none();
-        let mut voicing = self.voicing.unwrap_or(target);
-        if first {
+        let (mut voicing, mut curves) = self.control.unwrap_or_else(|| {
             (self.input_gain, self.output_gain, self.mix) = (input_target, output_target, mix_target);
-            let tape = Curves::of(&voicing, self.sample_rate).tape;
+            let curves = Curves::of(&target, self.sample_rate);
             for track in &mut self.tracks {
-                track.tape.reset(&tape);
+                track.tape.reset(&curves.tape);
             }
-        }
+            self.remaining = BLOCK;
+            (target, curves)
+        });
 
         // The voicing glides in 40 ms, block by block; the gains in 20 ms, sample by sample.
         let block_step = 1.0 - (-(BLOCK as f64) / (0.040 * self.sample_rate)).exp();
@@ -534,10 +540,13 @@ impl Machine {
 
         let mut start = 0;
         while start < length {
-            let end = (start + BLOCK).min(length);
-            let count = end - start;
-            voicing.approach(&target, block_step);
-            let curves = Curves::of(&voicing, self.sample_rate);
+            if self.remaining == 0 {
+                voicing.approach(&target, block_step);
+                curves = Curves::of(&voicing, self.sample_rate);
+                self.remaining = BLOCK;
+            }
+            let count = self.remaining.min(length - start);
+            let end = start + count;
             // The transport and the gains are the same for every track.
             for n in 0..count {
                 delays[n] = self
@@ -605,18 +614,21 @@ impl Machine {
                     *slot = peak as f32;
                 }
             }
-            let source = self
-                .tracks
-                .iter()
-                .fold(0.0f64, |loudest, track| loudest.max(track.source_vu));
-            if source > self.loud {
-                self.loud += (source - self.loud) * loud_up;
-            } else if source > SILENCE {
-                self.loud += (source - self.loud) * loud_down;
+            self.remaining -= count;
+            if self.remaining == 0 {
+                let source = self
+                    .tracks
+                    .iter()
+                    .fold(0.0f64, |loudest, track| loudest.max(track.source_vu));
+                if source > self.loud {
+                    self.loud += (source - self.loud) * loud_up;
+                } else if source > SILENCE {
+                    self.loud += (source - self.loud) * loud_down;
+                }
             }
             start = end;
         }
-        self.voicing = Some(voicing);
+        self.control = Some((voicing, curves));
     }
 }
 
@@ -977,6 +989,43 @@ mod tests {
         run(&mut machine, &pushed, &vec![0.0; 48_000 * 60]);
         let after = 20.0 * (machine.source_level() as f64).log10();
         assert!((after - level).abs() < 0.3, "{after} VU");
+    }
+
+    #[test]
+    fn the_size_of_the_buffers_changes_nothing() {
+        // The controls move halfway through, so that everything is gliding.
+        let sample_rate = 48_000.0;
+        let before = Settings::default();
+        let after = Settings {
+            input_db: 9.0,
+            output_db: -9.0,
+            speed: Speed::Slow,
+            formula: Formula::Vintage,
+            bump: 1.0,
+            highs: -0.5,
+            flutter: 0.8,
+            hiss: 0.5,
+            mix: 0.5,
+            warmth: 0.9,
+            glue: 0.9,
+        };
+        let input = sine(sample_rate, 300.0, 0.3, 0.4);
+        let render = |size: usize| {
+            let mut machine = Machine::new(sample_rate, 1);
+            let mut output = input.clone();
+            let (first, second) = output.split_at_mut(input.len() / 2 + 5);
+            for chunk in first.chunks_mut(size) {
+                machine.process(&before, &mut [chunk]);
+            }
+            for chunk in second.chunks_mut(size) {
+                machine.process(&after, &mut [chunk]);
+            }
+            (output, machine.source_level())
+        };
+        let reference = render(512);
+        for size in [1, 7, 16, 113] {
+            assert!(render(size) == reference, "buffers of {size} samples");
+        }
     }
 
     #[test]
