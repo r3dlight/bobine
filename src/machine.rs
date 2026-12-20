@@ -17,7 +17,7 @@
 //!    gain.
 
 use crate::filters::{Biquad, Coeffs};
-use crate::flutter::{DelayLine, Transport, BASE_DELAY_SECONDS};
+use crate::flutter::{DelayLine, Interpolator, Transport, BASE_DELAY_SECONDS};
 use crate::glue::Glue;
 use crate::oversample::Oversampler;
 use crate::tape::{Tape, TapeParams};
@@ -349,6 +349,7 @@ pub struct Machine {
     sample_rate: f64,
     tracks: Vec<Track>,
     transport: Transport,
+    interpolator: Interpolator,
     latency: usize,
     /// Delay the wow and flutter swing around, in samples.
     flutter_delay: f64,
@@ -427,6 +428,7 @@ impl Machine {
             sample_rate,
             tracks,
             transport: Transport::new(sample_rate),
+            interpolator: Interpolator::new(),
             latency,
             flutter_delay: flutter_delay as f64,
             makeup: makeup_gains(),
@@ -550,6 +552,7 @@ impl Machine {
 
             let latency = self.latency as f64;
             let base = self.flutter_delay;
+            let interpolator = &self.interpolator;
             for (index, (track, channel)) in self.tracks.iter_mut().zip(channels.iter_mut()).enumerate() {
                 let mut peak: f64 = 0.0;
                 for (n, sample) in channel[start..end].iter_mut().enumerate() {
@@ -580,11 +583,16 @@ impl Machine {
 
                     // Both delays count from the sample that was just pushed.
                     track.flutter.push(x);
-                    let wet = track.flutter.read(delays[n]);
+                    let wet = track.flutter.read(interpolator, delays[n]);
                     // Blended with the processed signal, the untouched one follows the same swing
                     // of the transport: a fixed delay against a wandering one would comb.
                     let follow = (mix / DRY_FOLLOWS_BELOW).min(1.0);
-                    let dry = track.dry.read(latency + follow * (delays[n] - base));
+                    let dry = if mix < 1.0 {
+                        track.dry.read(interpolator, latency + follow * (delays[n] - base))
+                    } else {
+                        // Not heard.
+                        0.0
+                    };
                     *sample = (output_gain * (dry + (wet - dry) * mix)) as f32;
                 }
                 if let Some(slot) = self.peaks.get_mut(index) {
@@ -886,6 +894,23 @@ mod tests {
             .fold((f64::MAX, 0.0f64), |(low, high), &p| (low.min(p), high.max(p)));
         let deviation = (longest - shortest) / 48.0 / 2.0;
         assert!(deviation > 0.0005 && deviation < 0.006, "deviation {deviation}");
+    }
+
+    #[test]
+    fn wow_and_flutter_leave_the_level_of_the_highs_steady() {
+        // Read between two samples, the highs must be what they are on the samples: otherwise
+        // their level follows the wandering delay.
+        for sample_rate in [44_100.0, 48_000.0] {
+            let settings = Settings {
+                flutter: 1.0,
+                ..plain()
+            };
+            let mut machine = Machine::new(sample_rate, 1);
+            let output = run(&mut machine, &settings, &sine(sample_rate, 15_000.0, 0.01, 6.0));
+            let (low, high) = envelope(&output, sample_rate);
+            let ripple = 20.0 * (high / low).log10();
+            assert!(ripple < 0.5, "{sample_rate} Hz: the level moves by {ripple} dB");
+        }
     }
 
     #[test]

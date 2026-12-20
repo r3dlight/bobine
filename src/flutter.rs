@@ -1,7 +1,7 @@
 //! Wow and flutter: the tape never runs at a perfectly steady speed. The signal goes through a
 //! short delay whose length wanders, which bends the pitch by a few hundredths of a percent.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 /// Delay around which the modulation happens, in seconds. It is part of the plugin latency.
 pub const BASE_DELAY_SECONDS: f64 = 0.002;
@@ -59,25 +59,91 @@ impl Transport {
         let drift = (self.drift[1] / (0.5 * smoothing).sqrt() * 1.2).clamp(-2.0, 2.0);
         offset += DRIFT_SECONDS * drift;
 
-        let swing = (amount * depth * offset * self.sample_rate).clamp(3.0 - base, base - 3.0);
+        // The delay stays far enough from both ends of the line for the interpolation.
+        let limit = (base - (HALF_TAPS + 1) as f64).max(0.0);
+        let swing = (amount * depth * offset * self.sample_rate).clamp(-limit, limit);
         base + swing
+    }
+}
+
+/// Half the number of samples a fractional delay is interpolated over.
+pub const HALF_TAPS: usize = 24;
+/// Fractions of a sample the interpolation filters are tabulated for; the filter for a fraction in
+/// between is a blend of its two neighbours.
+const PHASES: usize = 64;
+/// Attenuation the Kaiser window of the filters is designed for, in decibels.
+const INTERPOLATION_DB: f64 = 70.0;
+
+/// Modified Bessel function of the first kind, order zero.
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term) = (1.0, 1.0);
+    for k in 1..60 {
+        term *= (x / 2.0 / k as f64).powi(2);
+        sum += term;
+        if term < sum * 1e-17 {
+            break;
+        }
+    }
+    sum
+}
+
+/// Filters that read a delay line between two samples: windowed sincs, long enough to stay flat up
+/// to 20 kHz at 44.1 kHz whatever the fraction. A shorter polynomial would dull the highs between
+/// the samples and leave them alone on the samples, which the wandering delay of the transport
+/// turns into a flutter of their level.
+pub struct Interpolator {
+    /// `PHASES + 1` filters of `2 * HALF_TAPS` taps, the oldest sample first.
+    taps: Vec<f64>,
+}
+
+impl Interpolator {
+    pub fn new() -> Self {
+        let beta = 0.1102 * (INTERPOLATION_DB - 8.7);
+        let mut taps = Vec::with_capacity((PHASES + 1) * 2 * HALF_TAPS);
+        for phase in 0..=PHASES {
+            let fraction = phase as f64 / PHASES as f64;
+            let row: Vec<f64> = (0..2 * HALF_TAPS)
+                .map(|tap| {
+                    // Distance, in samples, from the point being read to this sample.
+                    let t = HALF_TAPS as f64 - tap as f64 - fraction;
+                    let sinc = if t.abs() < 1e-12 {
+                        1.0
+                    } else {
+                        (PI * t).sin() / (PI * t)
+                    };
+                    let r = t / HALF_TAPS as f64;
+                    sinc * bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / bessel_i0(beta)
+                })
+                .collect();
+            // Exact unity gain at 0 Hz.
+            let sum: f64 = row.iter().sum();
+            taps.extend(row.iter().map(|tap| tap / sum));
+        }
+        Self { taps }
+    }
+}
+
+impl Default for Interpolator {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 /// The delay itself, one per track.
 pub struct DelayLine {
+    /// Every sample is written twice, `length` apart, so that any run of samples is one slice.
     buffer: Vec<f64>,
-    mask: usize,
+    length: usize,
     position: usize,
 }
 
 impl DelayLine {
-    /// Holds at least `capacity` samples.
+    /// Holds at least `capacity` samples: delays up to `capacity` can be read.
     pub fn new(capacity: usize) -> Self {
-        let length = (capacity + 4).next_power_of_two();
+        let length = (capacity + HALF_TAPS + 1).next_power_of_two().max(4 * HALF_TAPS);
         Self {
-            buffer: vec![0.0; length],
-            mask: length - 1,
+            buffer: vec![0.0; 2 * length],
+            length,
             position: 0,
         }
     }
@@ -88,25 +154,41 @@ impl DelayLine {
 
     #[inline]
     pub fn push(&mut self, x: f64) {
-        self.position = (self.position + 1) & self.mask;
+        self.position = (self.position + 1) & (self.length - 1);
         self.buffer[self.position] = x;
+        self.buffer[self.position + self.length] = x;
     }
 
-    /// The sample pushed `delay` samples ago (0 is the last one). Fractional delays are
-    /// interpolated over four points; `delay` must be at least 1.
+    /// The sample pushed `delay` samples ago (0 is the last one). A whole delay returns the sample
+    /// itself; a fractional one is interpolated and must be at least [`HALF_TAPS`].
     #[inline]
-    pub fn read(&self, delay: f64) -> f64 {
+    pub fn read(&self, interpolator: &Interpolator, delay: f64) -> f64 {
         let whole = delay.floor();
-        let f = delay - whole;
+        let fraction = delay - whole;
         let index = self.position.wrapping_sub(whole as usize);
-        let at = |back: usize| self.buffer[index.wrapping_sub(back).wrapping_add(1) & self.mask];
-        // `at(1)` is `whole` samples back, `at(2)` one more; `at(0)` and `at(3)` surround them.
-        let (y0, y1, y2, y3) = (at(0), at(1), at(2), at(3));
-        let c0 = -f * (f - 1.0) * (f - 2.0) / 6.0;
-        let c1 = (f + 1.0) * (f - 1.0) * (f - 2.0) / 2.0;
-        let c2 = -(f + 1.0) * f * (f - 2.0) / 2.0;
-        let c3 = (f + 1.0) * f * (f - 1.0) / 6.0;
-        c0 * y0 + c1 * y1 + c2 * y2 + c3 * y3
+        if fraction == 0.0 {
+            return self.buffer[index & (self.length - 1)];
+        }
+        let phase = fraction * PHASES as f64;
+        let row = (phase as usize).min(PHASES - 1);
+        let blend = phase - row as f64;
+        let span = 2 * HALF_TAPS;
+        let (near, far) = interpolator.taps[row * span..(row + 2) * span].split_at(span);
+        // The oldest sample the filter looks at, and the run that starts there.
+        let oldest = index.wrapping_sub(HALF_TAPS) & (self.length - 1);
+        let samples = &self.buffer[oldest..oldest + span];
+        // Four sums side by side, which the processor can run at once.
+        let mut sums = [0.0; 4];
+        for ((x, a), b) in samples
+            .chunks_exact(4)
+            .zip(near.chunks_exact(4))
+            .zip(far.chunks_exact(4))
+        {
+            for k in 0..4 {
+                sums[k] += x[k] * (a[k] + blend * (b[k] - a[k]));
+            }
+        }
+        (sums[0] + sums[1]) + (sums[2] + sums[3])
     }
 }
 
@@ -116,25 +198,75 @@ mod tests {
 
     #[test]
     fn a_whole_delay_returns_the_exact_sample() {
+        let interpolator = Interpolator::new();
         let mut line = DelayLine::new(100);
         for n in 0..300 {
             line.push(n as f64);
             if n >= 100 {
-                assert_eq!(line.read(0.0 + 1.0), (n - 1) as f64);
-                assert_eq!(line.read(96.0), (n - 96) as f64);
+                assert_eq!(line.read(&interpolator, 0.0), n as f64);
+                assert_eq!(line.read(&interpolator, 1.0), (n - 1) as f64);
+                assert_eq!(line.read(&interpolator, 100.0), (n - 100) as f64);
             }
         }
     }
 
     #[test]
     fn a_fractional_delay_falls_between_the_samples() {
+        let interpolator = Interpolator::new();
         let mut line = DelayLine::new(64);
-        // A ramp is interpolated exactly.
         for n in 0..200 {
             line.push(n as f64 * 0.5);
         }
-        assert!((line.read(10.25) - (199.0 - 10.25) * 0.5).abs() < 1e-9);
-        assert!((line.read(33.9) - (199.0 - 33.9) * 0.5).abs() < 1e-9);
+        // A ramp is followed, up to the last sample that was pushed.
+        assert!((line.read(&interpolator, 30.25) - (199.0 - 30.25) * 0.5).abs() < 1e-3);
+        assert!((line.read(&interpolator, 33.9) - (199.0 - 33.9) * 0.5).abs() < 1e-3);
+        assert!((line.read(&interpolator, 63.999) - (199.0 - 63.999) * 0.5).abs() < 1e-3);
+        assert!((line.read(&interpolator, HALF_TAPS as f64 - 0.5) - (199.5 - HALF_TAPS as f64) * 0.5).abs() < 1e-3);
+    }
+
+    /// Gain and delay error (in samples) of a read at `delay` for a sine at `frequency`.
+    fn read_of_a_sine(interpolator: &Interpolator, sample_rate: f64, frequency: f64, delay: f64) -> (f64, f64) {
+        let mut line = DelayLine::new(128);
+        let (mut re, mut im) = (0.0, 0.0);
+        let count = 4_800;
+        let w = TAU * frequency / sample_rate;
+        for n in 0..200 + count {
+            line.push((w * n as f64).sin());
+            if n >= 200 {
+                // Against the sine the line would give with an ideal delay.
+                let ideal = w * (n as f64 - delay);
+                let y = line.read(interpolator, delay);
+                re += y * ideal.sin();
+                im += y * ideal.cos();
+            }
+        }
+        (2.0 * re.hypot(im) / count as f64, im.atan2(re) / w)
+    }
+
+    #[test]
+    fn the_highs_are_the_same_between_the_samples_as_on_them() {
+        let interpolator = Interpolator::new();
+        for (sample_rate, frequency, tolerance_db) in [
+            (44_100.0, 15_000.0, 0.02),
+            (48_000.0, 15_000.0, 0.02),
+            (44_100.0, 20_000.0, 0.3),
+            (48_000.0, 20_000.0, 0.05),
+        ] {
+            for step in 1..40 {
+                // Fractions on the tabulated filters and between them.
+                let delay = 40.0 + step as f64 / 40.0 + 0.003;
+                let (gain, error) = read_of_a_sine(&interpolator, sample_rate, frequency, delay);
+                let gain_db = 20.0 * gain.log10();
+                assert!(
+                    gain_db.abs() < tolerance_db,
+                    "{frequency} Hz at {sample_rate} Hz, delay {delay}: {gain_db} dB"
+                );
+                assert!(
+                    error.abs() < 0.01,
+                    "{frequency} Hz, delay {delay}: off by {error} samples"
+                );
+            }
+        }
     }
 
     #[test]
@@ -150,7 +282,8 @@ mod tests {
             for n in 0..(20.0 * sample_rate) as usize {
                 assert_eq!(still.next(0.0, rate, depth), base);
                 let delay = moving.next(1.0, rate, depth);
-                assert!(delay >= 3.0 && delay <= 2.0 * base - 3.0);
+                let limit = base - (HALF_TAPS + 1) as f64;
+                assert!(delay >= base - limit && delay <= base + limit);
                 if n > 0 {
                     steepest = steepest.max((delay - previous).abs());
                 }
@@ -160,7 +293,7 @@ mod tests {
             // The slope of the delay is the speed error: a few tenths of a percent at most.
             assert!(steepest > 0.001 * depth && steepest < 0.005 * depth, "{steepest}");
             // The swing never reaches the limits, where it would be clipped.
-            assert!(widest < base - 4.0, "{widest}");
+            assert!(widest < base - (HALF_TAPS + 2) as f64, "{widest}");
         }
     }
 }
