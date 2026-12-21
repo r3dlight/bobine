@@ -1159,9 +1159,12 @@ mod tests {
 
     #[test]
     fn the_size_of_the_buffers_changes_nothing() {
-        // The controls move halfway through, so that everything is gliding.
-        let sample_rate = 48_000.0;
-        let before = Settings::default();
+        // The controls move halfway through, so that everything is gliding. Mix starts at 0 % for
+        // the dry signal to be falling in step with the transport as well.
+        let before = Settings {
+            mix: 0.0,
+            ..Settings::default()
+        };
         let after = Settings {
             input_db: 9.0,
             output_db: -9.0,
@@ -1175,22 +1178,35 @@ mod tests {
             warmth: 0.9,
             glue: 0.9,
         };
-        let input = sine(sample_rate, 300.0, 0.3, 0.4);
-        let render = |size: usize| {
-            let mut machine = Machine::new(sample_rate, 1);
-            let mut output = input.clone();
-            let (first, second) = output.split_at_mut(input.len() / 2 + 5);
-            for chunk in first.chunks_mut(size) {
-                machine.process(&before, &mut [chunk]);
+        for sample_rate in [44_100.0, 48_000.0] {
+            // Two different tracks, the louder one on the right.
+            let input = [
+                sine(sample_rate, 300.0, 0.3, 0.4),
+                sine(sample_rate, 1_700.0, 0.45, 0.4),
+            ];
+            let turn = input[0].len() / 2 + 5;
+            let render = |size: usize| {
+                let mut machine = Machine::new(sample_rate, 2);
+                let [mut left, mut right] = input.clone();
+                // What the meters read at the end of each stretch, whatever the last call was.
+                let mut readings = Vec::new();
+                for (settings, range) in [(&before, 0..turn), (&after, turn..left.len())] {
+                    let chunks = left[range.clone()].chunks_mut(size).zip(right[range].chunks_mut(size));
+                    for (left, right) in chunks {
+                        machine.process(settings, &mut [left, right]);
+                    }
+                    readings.push((machine.vu(0), machine.vu(1), machine.source_level()));
+                }
+                (left, right, readings)
+            };
+            let reference = render(512);
+            assert!(reference
+                .2
+                .iter()
+                .all(|&(left, right, source)| left > 0.0 && right > left && source > 0.0));
+            for size in [1, 7, 16, 113] {
+                assert!(render(size) == reference, "{sample_rate} Hz, buffers of {size} samples");
             }
-            for chunk in second.chunks_mut(size) {
-                machine.process(&after, &mut [chunk]);
-            }
-            (output, machine.source_level())
-        };
-        let reference = render(512);
-        for size in [1, 7, 16, 113] {
-            assert!(render(size) == reference, "buffers of {size} samples");
         }
     }
 
