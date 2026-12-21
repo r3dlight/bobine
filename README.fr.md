@@ -36,8 +36,8 @@ Le signal suit le chemin d'une vraie machine :
    attaque de 3 ms qui laisse passer le tout début d'un coup, et un relâchement qui dépend du
    programme (un coup isolé est relâché en un dixième de seconde, un passage dense est tenu environ
    une seconde, pour que le niveau ne pompe pas). Elle n'écoute pas en dessous de 100 Hz : une note
-   de basse ou une grosse caisse ne fait pas baisser tout le mix. Cet étage est un choix de conception, pas un
-   phénomène qui se produit sur l'oxyde.
+   de basse ou une grosse caisse ne fait pas baisser tout le mix. Cet étage est un choix de
+   conception, pas un phénomène qui se produit sur l'oxyde.
 2. L'égalisation d'enregistrement relève les aigus avant la bande : ils saturent donc les premiers.
    C'est ce qui adoucit cymbales et sifflantes quand on pousse une bande.
 3. **La bande.** Une bande polarisée suit la courbe de saturation douce de son oxyde, et une partie
@@ -133,8 +133,8 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 
 Bobine est un plugin CLAP et VST3 pour pistes mono et stéréo. **Seul Linux x86-64 a été compilé**,
 et le seul hôte essayé est Bitwig Studio, avec le plugin CLAP (voir l'état du projet plus haut) ; le
-plugin VST3 n'a été chargé dans aucun hôte. Il faut X11 ou XWayland, et OpenGL. Le cadre utilisé (nih-plug)
-gère aussi Windows et macOS, où le plugin n'a jamais été compilé.
+plugin VST3 n'a été chargé dans aucun hôte. Il faut X11 ou XWayland, et OpenGL. Le cadre utilisé
+(nih-plug) gère aussi Windows et macOS, où le plugin n'a jamais été compilé.
 
 ## Installation depuis les sources
 

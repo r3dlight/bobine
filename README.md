@@ -127,8 +127,8 @@ they were set from figures and have not been tuned by ear yet.
 
 Bobine is a CLAP and VST3 plugin for mono and stereo tracks. **Only Linux x86-64 has been built**,
 and the only host tried is Bitwig Studio, with the CLAP plugin (see the project status above); the
-VST3 plugin has not been loaded in any host. X11 or XWayland is required, and OpenGL. The framework (nih-plug) also
-supports Windows and macOS, where the plugin has never been built.
+VST3 plugin has not been loaded in any host. X11 or XWayland is required, and OpenGL. The framework
+(nih-plug) also supports Windows and macOS, where the plugin has never been built.
 
 ## Installation from source
 

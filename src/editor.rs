@@ -721,15 +721,15 @@ fn deck(ui: &mut egui::Ui, state: &mut State, rect: Rect) {
     }
 }
 
-/// A level in decibels with a typographic sign, as the knobs show theirs.
-fn signed_db(db: f32) -> String {
+/// A level in decibels with a typographic sign, as the knobs show theirs, and its unit.
+fn signed_db(db: f32, unit: &str) -> String {
     let rounded = (db * 10.0).round() / 10.0;
     if rounded > 0.0 {
-        format!("+{rounded:.1} dB")
+        format!("+{rounded:.1} {unit}")
     } else if rounded < 0.0 {
-        format!("−{:.1} dB", -rounded)
+        format!("−{:.1} {unit}", -rounded)
     } else {
-        "0.0 dB".to_owned()
+        format!("0.0 {unit}")
     }
 }
 
@@ -780,7 +780,7 @@ fn reduction_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
         painter.text(
             center + vec2(0.0, 15.0),
             Align2::CENTER_CENTER,
-            signed_db(hold),
+            signed_db(hold, "dB"),
             FontId::proportional(11.0),
             AMBER,
         );
@@ -873,7 +873,7 @@ fn output_meter(ui: &mut egui::Ui, state: &mut State, center: Pos2) {
         painter.text(
             center + vec2(0.0, 15.0),
             Align2::CENTER_CENTER,
-            signed_db(hold),
+            signed_db(hold, "dBFS"),
             FontId::proportional(11.0),
             if state.clipped {
                 Color32::from_rgb(255, 110, 84)
