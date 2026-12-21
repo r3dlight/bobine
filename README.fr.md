@@ -26,6 +26,17 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
   faibles : l'entrée se règle maintenant d'après le niveau mesuré de la piste, les presets poussent
   davantage la bande et le réglage Chaleur a été ajouté. Le réglage Colle est venu ensuite. Rien de
   tout cela n'a encore été écouté.
+- **Trois corrections plus récentes changent le son, et n'ont pas été écoutées non plus.** Les
+  tables du dosage n'ont pas été touchées, mais :
+  - avec Pleurage au-dessus de 0 %, les aigus ne sont plus ternis : l'ancienne lecture du retard de
+    pleurage perdait en moyenne 1,4 dB à 15 kHz et 3,3 dB à 20 kHz (à 48 kHz), et cette perte
+    fluctuait. Le réglage par défaut (Pleurage à 15 %) est donc un peu plus brillant tout en haut ;
+  - Colle n'écoute plus en dessous de 100 Hz, donc elle retient moins qu'avant un mix chargé en
+    grave : la bande reçoit plus de niveau et sature davantage sur le grave ;
+  - avec Mix entre 0 et 100 % et Pleurage au-dessus de 0 %, le signal d'origine ondule maintenant en
+    hauteur avec le signal traité. Rien ne filtre en peigne, mais la part d'origine n'est plus
+    l'entrée à l'échantillon près : un test d'annulation contre la piste intacte ne s'annule plus
+    (il s'annule toujours à 0 %).
 
 ## Ce que fait le plugin
 
@@ -127,6 +138,9 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 - **Aucune machine précise n'est modélisée.** Bobine reproduit ce que les machines à bande ont en
   commun, avec des ordres de grandeur pris sur des magnétophones de studio. Il ne prétend en imiter
   aucun.
+- **Crêtes d'échantillons.** Les voyants des vumètres, l'indicateur de sortie et son voyant
+  d'écrêtage lisent l'échantillon le plus haut, pas la crête vraie entre les échantillons, qui peut
+  être un peu plus haute.
 - Pas de diaphonie entre canaux, pas d'effet d'écho, pas de réducteur de bruit.
 
 ## Compatibilité

@@ -25,6 +25,16 @@ Bobine is new. What has been verified so far:
   tracks: the input is now set from the measured level of the track, the presets drive the tape
   harder and the Warmth control was added. The Glue control came after. None of this has been
   listened to yet.
+- **Three later fixes change the sound, and have not been listened to either.** The tables of the
+  voicing were left alone, but:
+  - with Wow above 0 %, the highs are no longer dulled: the previous reading of the wow and flutter
+    delay lost 1.4 dB at 15 kHz and 3.3 dB at 20 kHz on average (at 48 kHz), and the loss fluttered.
+    The default setting (Wow at 15 %) is therefore a little brighter at the very top;
+  - Glue no longer listens below 100 Hz, so it holds a bass-heavy mix down less than before: more
+    level reaches the tape, which saturates more on the lows;
+  - with Mix between 0 and 100 % and Wow above 0 %, the dry signal now wanders in pitch with the
+    processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
+    test against the untouched track does not cancel any more (it still does at 0 %).
 
 ## What it does
 
@@ -121,6 +131,8 @@ they were set from figures and have not been tuned by ear yet.
   and at the host rate above.
 - **No model of a particular machine.** Bobine reproduces what tape machines have in common, with
   orders of magnitude taken from studio recorders. It does not claim to match any of them.
+- **Sample peaks.** The lamps of the VU meters, the output meter and its clip light read the
+  highest sample, not the true peak between the samples, which can be a little higher.
 - No crosstalk between channels, no print-through, no noise reduction.
 
 ## Compatibility
