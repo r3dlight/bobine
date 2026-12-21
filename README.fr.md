@@ -138,8 +138,8 @@ gère aussi Windows et macOS, où le plugin n'a jamais été compilé.
 
 ## Installation depuis les sources
 
-Il faut [Rust](https://rustup.rs) et les paquets de développement ci-dessous (noms Debian, Ubuntu,
-Pop!_OS).
+Il faut [Rust](https://rustup.rs) 1.88 ou plus récent, et les paquets de développement ci-dessous
+(noms Debian, Ubuntu, Pop!_OS).
 
 ```sh
 sudo apt install build-essential pkg-config \

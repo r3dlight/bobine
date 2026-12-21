@@ -132,8 +132,8 @@ supports Windows and macOS, where the plugin has never been built.
 
 ## Installation from source
 
-Requirements: [Rust](https://rustup.rs) and the development packages below (Debian, Ubuntu, Pop!_OS
-names).
+Requirements: [Rust](https://rustup.rs) 1.88 or later, and the development packages below (Debian,
+Ubuntu, Pop!_OS names).
 
 ```sh
 sudo apt install build-essential pkg-config \

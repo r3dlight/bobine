@@ -2,6 +2,7 @@
 name = "bobine"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 description = "Tape machine for the master bus: saturation, head bump, wow and flutter, hiss"
 license = "GPL-3.0-or-later"
 
