@@ -366,6 +366,10 @@ pub struct Machine {
     input_gain: f64,
     output_gain: f64,
     mix: f64,
+    /// How far the untouched signal follows the swing of the transport: 0 with Mix at 0 %, where it
+    /// keeps a fixed delay and comes out as it went in, 1 otherwise. It moves in a straight line
+    /// and is eased when it is used, see [`DRY_FOLLOW_SECONDS`].
+    dry_follow: f64,
     /// Highest level sent to the tape during the last call to [`process`](Self::process), per track
     /// (1 is full scale).
     peaks: [f32; 2],
@@ -386,10 +390,11 @@ pub struct Machine {
 /// Corner of the high-pass filter (12 dB per octave) in front of the detector of the glue.
 const GLUE_LISTENS_ABOVE_HZ: f64 = 100.0;
 
-/// Share of the processed signal from which the untouched one follows the wow and flutter in full.
-/// Below it the swing is scaled down, to nothing at 0 %: the untouched signal alone has a fixed
-/// delay, and so little of the processed one cannot comb by more than a fraction of a decibel.
-const DRY_FOLLOWS_BELOW: f64 = 0.05;
+/// Seconds the untouched signal takes to fall in step with the wow and flutter once Mix is above
+/// 0 %, and to come back to its fixed delay once Mix is at 0 %. Its delay then moves by up to a
+/// millisecond: over less time than this the pitch would be heard to bend, and over a few
+/// milliseconds it would click.
+const DRY_FOLLOW_SECONDS: f64 = 0.3;
 
 /// Below this reading (−50 VU) the track is considered silent.
 pub const SILENCE: f64 = 0.003;
@@ -446,7 +451,7 @@ impl Machine {
                     hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
                     detector: Biquad::default(),
                     flutter: DelayLine::new(2 * flutter_delay),
-                    // Long enough to follow the swing of the transport, see `DRY_FOLLOWS_BELOW`.
+                    // Long enough to follow the swing of the transport.
                     dry: DelayLine::new(latency + flutter_delay),
                     vu: 0.0,
                     source_vu: 0.0,
@@ -467,6 +472,7 @@ impl Machine {
             input_gain: 1.0,
             output_gain: 1.0,
             mix: 1.0,
+            dry_follow: 1.0,
             peaks: [0.0; 2],
             output_peaks: [0.0; 2],
             loud: 0.0,
@@ -547,8 +553,10 @@ impl Machine {
         let input_target = db_to_gain(settings.input_db);
         let output_target = db_to_gain(settings.output_db);
         let mix_target = settings.mix.clamp(0.0, 1.0);
+        let follow_target = if mix_target > 0.0 { 1.0 } else { 0.0 };
         let (mut voicing, mut curves) = self.control.unwrap_or_else(|| {
             (self.input_gain, self.output_gain, self.mix) = (input_target, output_target, mix_target);
+            self.dry_follow = follow_target;
             let curves = Curves::of(&target, self.sample_rate);
             for track in &mut self.tracks {
                 track.tape.reset(&curves.tape);
@@ -561,13 +569,14 @@ impl Machine {
         let block_step = 1.0 - (-(BLOCK as f64) / (0.040 * self.sample_rate)).exp();
         let gain_step = 1.0 - (-1.0 / (0.020 * self.sample_rate)).exp();
         // A VU meter averages the rectified signal and takes 300 ms to settle.
+        let follow_step = 1.0 / (DRY_FOLLOW_SECONDS * self.sample_rate);
         let vu_step = 1.0 - (-1.0 / (0.065 * self.sample_rate)).exp();
         let vu_scale = std::f64::consts::FRAC_PI_2 / ZERO_VU;
         // The loud passages: up in 2 s, down in 20 s, block by block.
         let loud_up = 1.0 - (-(BLOCK as f64) / (2.0 * self.sample_rate)).exp();
         let loud_down = 1.0 - (-(BLOCK as f64) / (20.0 * self.sample_rate)).exp();
         let mut delays = [0.0; BLOCK];
-        let mut gains = [(0.0, 0.0, 0.0); BLOCK];
+        let mut gains = [(0.0, 0.0, 0.0, 0.0); BLOCK];
         let mut squeeze = [1.0; BLOCK];
         self.peaks = [0.0; 2];
         self.output_peaks = [0.0; 2];
@@ -593,7 +602,14 @@ impl Machine {
                 self.input_gain = glide(self.input_gain, input_target, gain_step);
                 self.output_gain = glide(self.output_gain, output_target, gain_step);
                 self.mix = glide(self.mix, mix_target, gain_step);
-                gains[n] = (self.input_gain, self.output_gain, self.mix);
+                self.dry_follow = if follow_target > self.dry_follow {
+                    (self.dry_follow + follow_step).min(1.0)
+                } else {
+                    (self.dry_follow - follow_step).max(0.0)
+                };
+                // Eased at both ends, and exactly 0 and 1 there.
+                let follow = self.dry_follow * self.dry_follow * (3.0 - 2.0 * self.dry_follow);
+                gains[n] = (self.input_gain, self.output_gain, self.mix, follow);
                 // The glue listens to the loudest track and treats them all alike, so that the
                 // stereo image does not move.
                 let mut level = 0.0f64;
@@ -612,7 +628,7 @@ impl Machine {
                 let mut peak: f64 = 0.0;
                 let mut output_peak: f32 = 0.0;
                 for (n, sample) in channel[start..end].iter_mut().enumerate() {
-                    let (input_gain, output_gain, mix) = gains[n];
+                    let (input_gain, output_gain, mix, follow) = gains[n];
                     let dry = *sample as f64;
                     track.dry.push(dry);
 
@@ -642,7 +658,6 @@ impl Machine {
                     let wet = track.flutter.read(interpolator, delays[n]);
                     // Blended with the processed signal, the untouched one follows the same swing
                     // of the transport: a fixed delay against a wandering one would comb.
-                    let follow = (mix / DRY_FOLLOWS_BELOW).min(1.0);
                     let dry = if mix < 1.0 {
                         track.dry.read(interpolator, latency + follow * (delays[n] - base))
                     } else {
@@ -768,6 +783,72 @@ mod tests {
         let (low, high) = envelope(&output, sample_rate);
         let ripple = 20.0 * (high / low).log10();
         assert!(ripple < 1.0, "the level moves by {ripple} dB");
+    }
+
+    /// Highest level above 6 kHz, relative to `amplitude` and in decibels, of a 500 Hz sine while
+    /// Mix jumps from `from` to `to`, whenever in the swing of the transport the jump comes.
+    fn splash_of_a_mix_jump_db(from: f64, to: f64) -> f64 {
+        let sample_rate = 48_000.0;
+        let amplitude = 0.01;
+        let input = sine(sample_rate, 500.0, amplitude, 7.0);
+        let before = Settings {
+            flutter: 1.0,
+            speed: Speed::Slow,
+            mix: from,
+            ..plain()
+        };
+        let after = Settings { mix: to, ..before };
+        let highs = Coeffs::highpass(sample_rate, 6_000.0, 0.707);
+        let mut worst: f64 = 0.0;
+        for moment in 0..25 {
+            let jump = (sample_rate * (1.0 + 0.21 * moment as f64)) as usize;
+            let mut machine = Machine::new(sample_rate, 1);
+            let mut output = input[..jump + 24_000].to_vec();
+            let (first, second) = output.split_at_mut(jump);
+            for chunk in first.chunks_mut(64) {
+                machine.process(&before, &mut [chunk]);
+            }
+            for chunk in second.chunks_mut(64) {
+                machine.process(&after, &mut [chunk]);
+            }
+            // Three filters in a row: 36 dB per octave, the sine itself is far below what is left.
+            let mut filters = [Biquad::default(); 3];
+            for (n, &y) in output.iter().enumerate().skip(jump - 4_800) {
+                let high = filters.iter_mut().fold(y as f64, |y, filter| filter.process(&highs, y));
+                if n >= jump {
+                    worst = worst.max(high.abs());
+                }
+            }
+        }
+        20.0 * (worst / amplitude).log10()
+    }
+
+    #[test]
+    fn mix_leaves_and_reaches_zero_without_a_click_under_wow_and_flutter() {
+        // The delay of the dry signal goes from fixed to wandering: moved over in a millisecond, it
+        // would splash the highs 37 dB under the signal.
+        for (from, to) in [(0.0, 1.0), (0.0, 0.5), (0.0, 0.03), (1.0, 0.0), (0.5, 0.0)] {
+            let splash = splash_of_a_mix_jump_db(from, to);
+            assert!(splash < -60.0, "Mix from {from} to {to}: {splash} dB");
+        }
+    }
+
+    #[test]
+    fn a_trace_of_the_processed_signal_does_not_comb_either() {
+        let sample_rate = 48_000.0;
+        for mix in [0.01, 0.02, 0.03, 0.04] {
+            let settings = Settings {
+                flutter: 1.0,
+                speed: Speed::Slow,
+                mix,
+                ..plain()
+            };
+            let mut machine = Machine::new(sample_rate, 1);
+            let output = run(&mut machine, &settings, &sine(sample_rate, 8_000.0, 0.01, 8.0));
+            let (low, high) = envelope(&output, sample_rate);
+            let ripple = 20.0 * (high / low).log10();
+            assert!(ripple < 0.1, "Mix at {mix}: the level moves by {ripple} dB");
+        }
     }
 
     #[test]
