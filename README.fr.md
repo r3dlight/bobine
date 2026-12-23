@@ -37,6 +37,11 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
     hauteur avec le signal traité. Rien ne filtre en peigne, mais la part d'origine n'est plus
     l'entrée à l'échantillon près : un test d'annulation contre la piste intacte ne s'annule plus
     (il s'annule toujours à 0 %).
+- **Le limiteur à lampes est le dernier arrivé, et n'a jamais été écouté.** Il a été vérifié par
+  le calcul seulement : ses courbes statiques sont à 1,5 dB en moyenne de celles de la notice du
+  Fairchild 670 (lues sur une figure), ses temps de retour sont ceux du circuit. Aucune comparaison
+  avec un vrai appareil ni avec un autre plugin n'a été faite. Pour lui faire de la place, la
+  latence est passée de 144 à 192 échantillons à 48 kHz, quel que soit le limiteur choisi.
 
 ## Ce que fait le plugin
 
@@ -49,6 +54,9 @@ Le signal suit le chemin d'une vraie machine :
    une seconde, pour que le niveau ne pompe pas). Elle n'écoute pas en dessous de 100 Hz : une note
    de basse ou une grosse caisse ne fait pas baisser tout le mix. Cet étage est un choix de
    conception, pas un phénomène qui se produit sur l'oxyde.
+   À la place de cette compression douce, **Limiteur** met un limiteur à lampes de la fin des années
+   50, celui par lequel passaient voix et batteries avant la bande dans les studios des années 60 :
+   voir [Le limiteur à lampes](#le-limiteur-à-lampes).
 2. L'égalisation d'enregistrement relève les aigus avant la bande : ils saturent donc les premiers.
    C'est ce qui adoucit cymbales et sifflantes quand on pousse une bande.
 3. **La bande.** Une bande polarisée suit la courbe de saturation douce de son oxyde, et une partie
@@ -75,6 +83,45 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 | +12 VU | −0,9 dB | 4,5 % |
 | +18 VU | −3,4 dB | 10,8 % |
 
+### Le limiteur à lampes
+
+Les positions 1 à 6 de **Limiteur** suivent le circuit du Fairchild 670 tel que le décrit
+P. Raffensperger dans « Toward a Wave Digital Filter Model of the Fairchild 670 Limiter »
+(DAFx-12, 2012). Le code est écrit pour Bobine d'après les équations et les valeurs de composants
+de cet article ; rien n'est repris d'un autre plugin.
+
+- **Les lampes.** Le signal traverse deux moitiés symétriques de triodes à pente variable (6386),
+  dont le gain baisse quand leur grille est polarisée plus négativement. Le courant de plaque suit
+  la formule ajustée dans l'article sur la fiche technique de la lampe. Les deux moitiés annulent
+  les harmoniques pairs ; l'harmonique 3 monte avec le niveau et avec la réduction : 0,08 % à 0 VU
+  sans limitation, 0,4 % à +10 VU, 1 % à +10 VU tenu 11 dB plus bas. Cet étage tourne à
+  176,4 kHz ou plus, comme la bande.
+- **La commande** écoute la *sortie* des lampes (le canal le plus fort, et tient les deux
+  pareillement) : un étage qui ignore ce qui est sous son seuil, un gain, un redresseur qui charge
+  un condensateur à travers une petite résistance (l'attaque, 0,2 à 0,4 ms), lequel se vide dans une
+  grande (le retour). Il n'y a pas de taux fixe : la courbe se plie de plus en plus, d'une
+  compression légère à une vraie limitation.
+- **Les six positions** sont les six réseaux de l'article. Les temps de retour annoncés pour
+  l'appareil d'origine : 0,3 s, 0,8 s, 2 s, 5 s ; en 5, 2 s après un pic et jusqu'à 10 s si le
+  niveau reste fort ; en 6, 0,3 s après un pic et jusqu'à 25 s. Mesuré sur le modèle, pour revenir
+  aux deux tiers : 0,14 s, 0,4 s, 1,2 s, 2,3 s ; en 5, de 0,6 s (après 50 ms de signal) à 3,6 s
+  (après 10 s) ; en 6, de 0,2 s à 7,6 s.
+- **Colle est son seuil.** Réduction mesurée sur une sinusoïde tenue, à 1 kHz :
+
+  | Colle | 0 VU | +6 VU | +12 VU | Gain rattrapé |
+  |---|---|---|---|---|
+  | 25 % | 0,2 dB | 1,2 dB | 4,4 dB | 0,6 dB |
+  | 50 % | 1,2 dB | 4,1 dB | 9,0 dB | 2,0 dB |
+  | 75 % | 2,6 dB | 6,5 dB | 11,2 dB | 3,2 dB |
+  | 100 % | 4,0 dB | 8,4 dB | 12,0 dB | 4,2 dB |
+
+Ce qui n'est pas modélisé : les transformateurs, l'alimentation, l'écart entre les deux moitiés
+(donc aucun harmonique pair), le mode latéral/vertical, et le réglage interne du seuil, fixé une
+fois pour toutes. Le gain de la chaîne de commande a été multiplié par quatre par rapport à
+l'article pour retrouver les courbes de la notice. À la différence de la colle douce, ce limiteur
+écoute tout le spectre : une grosse caisse fait baisser tout le mix, comme sur l'original. À 0 %,
+les lampes sont hors circuit.
+
 ## Réglages
 
 | Réglage | Effet |
@@ -83,7 +130,8 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 | **Niveau lié** | Retire à la sortie ce que l'entrée ajoute : on règle la saturation sans changer le volume. Actif par défaut. |
 | **Vitesse** | 7,5 ips : bosse à 28 Hz, aigus doux (−4 dB à 15 kHz), plus de souffle et de pleurage. 15 ips : bosse à 55 Hz, aigus presque droits. 30 ips : bosse à 110 Hz, aigus ouverts, extrême grave allégé (−4 dB à 30 Hz). |
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
-| **Colle** | Compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Elle commence quelques décibels au-dessus de 0 VU, donc elle agit davantage quand Entrée monte. La barre sous le bouton indique la réduction (pleine à 12 dB) et garde un instant la plus forte, avec son chiffre. |
+| **Limiteur** | Ce qui tient le niveau quand on monte Colle. Doux : la compression légère décrite plus haut. 1 à 6 : le limiteur à lampes, sur l'une des six positions de son sélecteur de temps de retour, rappelé à côté du titre. On peut passer de l'un à l'autre pendant la lecture. |
+| **Colle** | Avec le limiteur doux : compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Avec le limiteur à lampes : son seuil, avec compensation de la moitié de ce que perd un passage à +6 VU (4 dB à 100 %). Elle commence quelques décibels au-dessus de 0 VU, donc elle agit davantage quand Entrée monte. La barre sous le bouton indique la réduction (pleine à 12 dB) et garde un instant la plus forte, avec son chiffre. |
 | **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
@@ -125,19 +173,25 @@ bouton est déplacé.
 | Saturation parallèle | 15 | Vintage | +14 VU | 70 % | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
 | Lo-fi, 7,5 ips | 7,5 | Vintage | +8 VU | 40 % | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
 | Bande fatiguée | 7,5 | Vintage | +4 VU | 30 % | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
+| Lampes : voix | 15 | Classique | +4 VU | 50 %, lampes 2 | 50 % | 30 % | −10 % | 8 % | 0 % | 100 % |
+| Lampes : batterie écrasée | 30 | Classique | +8 VU | 80 %, lampes 1 | 30 % | 50 % | 0 % | 5 % | 0 % | 100 % |
+| Lampes : master | 15 | Classique | +2 VU | 35 %, lampes 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
 
 Les presets sont dans `src/presets.rs` et leurs noms dans `src/i18n.rs`. Comme le reste du dosage,
 ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 
 ## Limites
 
-- **Latence.** Le plugin annonce 136 échantillons à 44,1 kHz, 144 à 48 kHz (3 ms), que l'hôte
-  compense. Il n'est pas fait pour l'écoute en direct pendant une prise.
-- **Fréquence d'échantillonnage.** La bande tourne quatre fois plus vite que l'hôte jusqu'à 48 kHz,
-  deux fois jusqu'à 96 kHz, et à la fréquence de l'hôte au-delà.
-- **Aucune machine précise n'est modélisée.** Bobine reproduit ce que les machines à bande ont en
-  commun, avec des ordres de grandeur pris sur des magnétophones de studio. Il ne prétend en imiter
-  aucun.
+- **Latence.** Le plugin annonce 184 échantillons à 44,1 kHz, 192 à 48 kHz (4 ms), que l'hôte
+  compense, et qui ne change pas avec les réglages. Il n'est pas fait pour l'écoute en direct pendant une prise.
+- **Fréquence d'échantillonnage.** La bande et le limiteur à lampes tournent quatre fois plus vite
+  que l'hôte jusqu'à 48 kHz, deux fois jusqu'à 96 kHz, et à la fréquence de l'hôte au-delà.
+- **Charge processeur.** Le limiteur à lampes double à peu près celle du plugin (de 3,5 % à 8 %
+  d'un cœur en stéréo à 48 kHz sur la machine de développement).
+- **Aucune machine à bande précise n'est modélisée.** Bobine reproduit ce que les machines à bande
+  ont en commun, avec des ordres de grandeur pris sur des magnétophones de studio. Il ne prétend en
+  imiter aucun. Le limiteur à lampes suit un circuit précis, mais n'a été comparé à aucun appareil :
+  ce n'est pas une copie certifiée.
 - **Crêtes d'échantillons.** Les voyants des vumètres, l'indicateur de sortie et son voyant
   d'écrêtage lisent l'échantillon le plus haut, pas la crête vraie entre les échantillons, qui peut
   être un peu plus haute.
@@ -180,12 +234,13 @@ BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   #
 ```
 
 Le son est dans `src/machine.rs` (le chemin du signal et les tables de dosage), `src/tape.rs`
-(l'aimantation), `src/oversample.rs`, `src/flutter.rs` et `src/filters.rs`. Aucun ne dépend du cadre
+(l'aimantation), `src/glue.rs` et `src/valve.rs` (les deux limiteurs), `src/oversample.rs`, `src/flutter.rs` et `src/filters.rs`. Aucun ne dépend du cadre
 de plugin. `src/lib.rs` déclare les paramètres et `src/editor.rs` dessine l'interface.
 
 ## À faire
 
 - Écouter dans Bitwig Studio sur de vrais mixages et retoucher le dosage.
+- Écouter le limiteur à lampes, et ses trois presets.
 - Valider le plugin CLAP avec clap-validator.
 - URL du plugin et archive de publication.
 

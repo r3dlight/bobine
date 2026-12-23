@@ -3,7 +3,7 @@
 use crate::i18n::{Lang, Strings};
 use crate::machine::{Settings, SILENCE, ZERO_VU};
 use crate::presets::{self, Preset, PRESETS};
-use crate::{BobineParams, Meters};
+use crate::{BobineParams, LimiterParam, Meters};
 use nih_plug::prelude::{Editor, Enum, EnumParam, Param, ParamSetter};
 use nih_plug_egui::create_egui_editor;
 use nih_plug_egui::egui::{
@@ -90,6 +90,8 @@ struct State {
     /// `BOBINE_DEMO=still` stops the deck instead, as in a host whose transport is stopped (the
     /// standalone binary always plays), to check that the interface comes to rest.
     demo_still: bool,
+    /// For the screenshots: the limiter is drawn on the third position of the valves.
+    demo_valves: bool,
 }
 
 fn stroke(width: f32, color: Color32) -> Stroke {
@@ -135,6 +137,7 @@ pub fn create(params: Arc<BobineParams>, meters: Arc<Meters>) -> Option<Box<dyn 
             demo: std::env::var("BOBINE_DEMO").is_ok_and(|value| !value.is_empty() && value != "still"),
             demo_still: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "still"),
             demo_menu: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "menu"),
+            demo_valves: std::env::var("BOBINE_DEMO").is_ok_and(|value| value == "valves"),
         },
         |ctx, _| {
             let mut visuals = egui::Visuals::dark();
@@ -280,6 +283,7 @@ fn apply_preset(setter: &ParamSetter, params: &BobineParams, meters: &Meters, pr
     set(setter, &params.mix, preset.mix);
     set(setter, &params.warmth, preset.warmth);
     set(setter, &params.glue, preset.glue);
+    set(setter, &params.limiter, preset.limiter.into());
 }
 
 /// A small arrow button; `forward` points it to the right.
@@ -1062,12 +1066,73 @@ fn selector<E: Enum + PartialEq + 'static>(
     }
 }
 
+/// The choice of what the glue is made of: the soft one, wide enough for its name, then the six
+/// positions of the valve limiter. Beside the title, how long the chosen position takes to let go.
+fn limiter_selector(ui: &mut egui::Ui, setter: &ParamSetter, state: &State, rect: Rect) {
+    const SOFT: f32 = 52.0;
+    let text = state.text;
+    let param = &state.params.limiter;
+    let current = if state.demo_valves { 3 } else { param.value().to_index() };
+    ui.painter().text(
+        rect.left_top() - vec2(-2.0, 12.0),
+        Align2::LEFT_CENTER,
+        text.limiter,
+        FontId::proportional(11.0),
+        TEXT_DIM,
+    );
+    if current > 0 {
+        ui.painter().text(
+            rect.right_top() - vec2(2.0, 12.0),
+            Align2::RIGHT_CENTER,
+            format!("{} · {}", text.valves, text.releases[current - 1]),
+            FontId::proportional(11.0),
+            mix(AMBER, FACE, 0.25),
+        );
+    }
+    ui.painter().rect_filled(rect, 7.0, Color32::from_rgb(24, 22, 20));
+    let width = (rect.width() - SOFT) / 6.0;
+    for index in 0..LimiterParam::variants().len() {
+        let (left, cell_width) = if index == 0 {
+            (0.0, SOFT)
+        } else {
+            (SOFT + (index - 1) as f32 * width, width)
+        };
+        let cell = Rect::from_min_size(rect.min + vec2(left, 0.0), vec2(cell_width, rect.height())).shrink(2.5);
+        let response = ui
+            .interact(cell, ui.id().with(("limiter", index)), Sense::click())
+            .on_hover_text(text.limiter_tip);
+        let on = index == current;
+        if on {
+            ui.painter().rect_filled(cell, 5.0, AMBER);
+        } else if response.hovered() {
+            ui.painter().rect_filled(cell, 5.0, BUTTON);
+        }
+        let label = if index == 0 {
+            text.limiter_soft.to_owned()
+        } else {
+            index.to_string()
+        };
+        ui.painter().text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(12.5),
+            if on { Color32::from_rgb(32, 22, 8) } else { TEXT },
+        );
+        if response.clicked() && !on {
+            setter.begin_set_parameter(param);
+            setter.set_parameter(param, LimiterParam::from_index(index));
+            setter.end_set_parameter(param);
+        }
+    }
+}
+
 fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Rect) {
     let text = state.text;
     let params = state.params.clone();
 
     let column = Rect::from_min_size(rect.min + vec2(28.0, 0.0), vec2(178.0, rect.height()));
-    let speed_rect = Rect::from_min_size(column.min + vec2(0.0, 56.0), vec2(column.width(), 32.0));
+    let speed_rect = Rect::from_min_size(column.min + vec2(0.0, 40.0), vec2(column.width(), 32.0));
     selector(
         ui,
         setter,
@@ -1077,7 +1142,7 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         &["7.5", "15", "30"],
         text.speed_tip,
     );
-    let formula_rect = Rect::from_min_size(column.min + vec2(0.0, 130.0), vec2(column.width(), 32.0));
+    let formula_rect = Rect::from_min_size(column.min + vec2(0.0, 104.0), vec2(column.width(), 32.0));
     selector(
         ui,
         setter,
@@ -1087,6 +1152,8 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         &text.formulas,
         text.formula_tip,
     );
+    let limiter_rect = Rect::from_min_size(column.min + vec2(0.0, 168.0), vec2(column.width(), 32.0));
+    limiter_selector(ui, setter, state, limiter_rect);
 
     let y = rect.top() + 108.0;
     let first = rect.left() + 272.0;

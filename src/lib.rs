@@ -13,8 +13,9 @@ pub mod machine;
 pub mod oversample;
 pub mod presets;
 pub mod tape;
+pub mod valve;
 
-use machine::{Formula, Machine, Settings, Speed};
+use machine::{Formula, Limiter, Machine, Settings, Speed};
 use nih_plug::prelude::*;
 use nih_plug_egui::EguiState;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -67,6 +68,48 @@ pub enum FormulaParam {
     Classic,
     #[id = "vintage"]
     Vintage,
+}
+
+#[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimiterParam {
+    #[id = "soft"]
+    Soft,
+    #[id = "valve1"]
+    #[name = "Valves 1"]
+    Valve1,
+    #[id = "valve2"]
+    #[name = "Valves 2"]
+    Valve2,
+    #[id = "valve3"]
+    #[name = "Valves 3"]
+    Valve3,
+    #[id = "valve4"]
+    #[name = "Valves 4"]
+    Valve4,
+    #[id = "valve5"]
+    #[name = "Valves 5"]
+    Valve5,
+    #[id = "valve6"]
+    #[name = "Valves 6"]
+    Valve6,
+}
+
+impl From<Limiter> for LimiterParam {
+    fn from(limiter: Limiter) -> Self {
+        match limiter {
+            Limiter::Soft => LimiterParam::Soft,
+            Limiter::Valve(position) => LimiterParam::from_index(position.min(5) + 1),
+        }
+    }
+}
+
+impl From<LimiterParam> for Limiter {
+    fn from(limiter: LimiterParam) -> Self {
+        match limiter.to_index() {
+            0 => Limiter::Soft,
+            index => Limiter::Valve(index - 1),
+        }
+    }
 }
 
 impl From<Speed> for SpeedParam {
@@ -123,6 +166,9 @@ pub struct BobineParams {
     pub warmth: FloatParam,
     #[id = "glue"]
     pub glue: FloatParam,
+    /// What the glue is made of.
+    #[id = "limiter"]
+    pub limiter: EnumParam<LimiterParam>,
 }
 
 fn decibels(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
@@ -167,6 +213,7 @@ impl Default for BobineParams {
             mix: percent("Mix", defaults.mix as f32, 0.0),
             warmth: percent("Warmth", defaults.warmth as f32, 0.0),
             glue: percent("Glue", defaults.glue as f32, 0.0),
+            limiter: EnumParam::new("Glue type", LimiterParam::Soft),
         }
     }
 }
@@ -196,6 +243,7 @@ impl BobineParams {
             mix: self.mix.value() as f64,
             warmth: self.warmth.value() as f64,
             glue: self.glue.value() as f64,
+            limiter: self.limiter.value().into(),
         }
     }
 }

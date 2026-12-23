@@ -8,7 +8,7 @@
 //!
 //! The names are in [`crate::i18n::Strings::presets`], in the same order.
 
-use crate::machine::{Formula, Settings, Speed};
+use crate::machine::{Formula, Limiter, Settings, Speed};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preset {
@@ -28,6 +28,15 @@ pub struct Preset {
     pub warmth: f32,
     /// Compression of the level sent to the tape, 0 to 1.
     pub glue: f32,
+    pub limiter: Limiter,
+}
+
+impl Preset {
+    /// The same with the valve limiter, its time-constant switch on `position` (1 to 6).
+    const fn valves(mut self, position: usize) -> Preset {
+        self.limiter = Limiter::Valve(position - 1);
+        self
+    }
 }
 
 // One line per preset in the table below is worth the long list of arguments.
@@ -55,10 +64,11 @@ const fn preset(
         mix,
         warmth,
         glue,
+        limiter: Limiter::Soft,
     }
 }
 
-pub const COUNT: usize = 12;
+pub const COUNT: usize = 15;
 
 #[rustfmt::skip]
 pub const PRESETS: [Preset; COUNT] = [
@@ -86,6 +96,12 @@ pub const PRESETS: [Preset; COUNT] = [
     preset(8.0, Speed::Slow, Formula::Vintage, 0.70, -0.40, 0.60, 0.45, 1.0, 0.60, 0.40),
     // Worn tape.
     preset(4.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0, 0.50, 0.30),
+    // Valves: vocal. A quick release that follows the phrases.
+    preset(4.0, Speed::Medium, Formula::Classic, 0.30, -0.10, 0.08, 0.00, 1.0, 0.50, 0.50).valves(2),
+    // Valves: squashed drums. The fastest position, pushed hard.
+    preset(8.0, Speed::Fast, Formula::Classic, 0.50, 0.00, 0.05, 0.00, 1.0, 0.30, 0.80).valves(1),
+    // Valves: master. A release that lengthens when the music stays loud.
+    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25, 0.35).valves(5),
 ];
 
 impl Preset {
@@ -101,6 +117,7 @@ impl Preset {
             && close(self.mix, settings.mix)
             && close(self.warmth, settings.warmth)
             && close(self.glue, settings.glue)
+            && self.limiter == settings.limiter
     }
 }
 
@@ -145,6 +162,7 @@ mod tests {
                 mix: preset.mix as f64,
                 warmth: preset.warmth as f64,
                 glue: preset.glue as f64,
+                limiter: preset.limiter,
             };
             // Found again whatever the levels, and never mistaken for another one.
             assert_eq!(current(&settings), Some(index));

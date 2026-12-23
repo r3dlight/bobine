@@ -35,6 +35,11 @@ Bobine is new. What has been verified so far:
   - with Mix between 0 and 100 % and Wow above 0 %, the dry signal now wanders in pitch with the
     processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
     test against the untouched track does not cancel any more (it still does at 0 %).
+- **The valve limiter is the latest addition, and has never been listened to.** It was checked by
+  computation only: its static curves are within 1.5 dB on average of those of the Fairchild 670
+  instruction manual (read off a figure), and its release times are those of the circuit. It was
+  compared neither with a real unit nor with another plugin. To make room for it, the latency went
+  from 144 to 192 samples at 48 kHz, whichever limiter is chosen.
 
 ## What it does
 
@@ -46,6 +51,9 @@ The signal follows the path of a real machine:
    tenth of a second, a dense passage is held for about a second, so the level does not pump). It
    does not listen below 100 Hz, so a bass note or a kick drum does not pull the mix down. This
    stage is a design choice, not something that happens on the oxide.
+   Instead of this gentle compression, **Limiter** puts in a valve limiter of the late 50s, the one
+   vocals and drums went through before the tape in the studios of the 60s: see
+   [The valve limiter](#the-valve-limiter).
 2. The record equalisation lifts the highs before the tape, so that they saturate first. This is
    what softens cymbals and sibilance when a tape is pushed.
 3. **The tape.** A biased tape follows the smooth saturation curve of its oxide, and part of its
@@ -71,6 +79,43 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 | +12 VU | −0.9 dB | 4.5 % |
 | +18 VU | −3.4 dB | 10.8 % |
 
+### The valve limiter
+
+Positions 1 to 6 of **Limiter** follow the circuit of the Fairchild 670 as P. Raffensperger
+describes it in "Toward a Wave Digital Filter Model of the Fairchild 670 Limiter" (DAFx-12, 2012).
+The code was written for Bobine from the equations and component values of that paper; nothing is
+taken from another plugin.
+
+- **The valves.** The signal goes through two symmetrical halves of variable-mu triodes (6386),
+  whose gain falls as their grid is biased more negative. The plate current follows the formula the
+  paper fits to the data sheet of the valve. The two halves cancel the even harmonics; the third
+  harmonic rises with the level and with the reduction: 0.08 % at 0 VU with no limiting, 0.4 % at
+  +10 VU, 1 % at +10 VU held 11 dB lower. This stage runs at 176.4 kHz or more, like the tape.
+- **The control amplifier** listens to the *output* of the valves (the loudest channel, and holds
+  both alike): a stage that ignores what is under its threshold, a gain, a rectifier that charges a
+  capacitor through a small resistance (the attack, 0.2 to 0.4 ms), which empties into a large one
+  (the release). There is no fixed ratio: the curve bends more and more, from a light compression
+  to true limiting.
+- **The six positions** are the six networks of the paper. The release times published for the
+  original unit: 0.3 s, 0.8 s, 2 s, 5 s; on 5, 2 s after a peak and up to 10 s if the level stays
+  high; on 6, 0.3 s after a peak and up to 25 s. Measured on the model, to come back two thirds of
+  the way: 0.14 s, 0.4 s, 1.2 s, 2.3 s; on 5, from 0.6 s (after 50 ms of signal) to 3.6 s (after
+  10 s); on 6, from 0.2 s to 7.6 s.
+- **Glue is its threshold.** Reduction measured on a steady sine at 1 kHz:
+
+  | Glue | 0 VU | +6 VU | +12 VU | Gain made up |
+  |---|---|---|---|---|
+  | 25 % | 0.2 dB | 1.2 dB | 4.4 dB | 0.6 dB |
+  | 50 % | 1.2 dB | 4.1 dB | 9.0 dB | 2.0 dB |
+  | 75 % | 2.6 dB | 6.5 dB | 11.2 dB | 3.2 dB |
+  | 100 % | 4.0 dB | 8.4 dB | 12.0 dB | 4.2 dB |
+
+Not modelled: the transformers, the power supply, the mismatch between the two halves (hence no
+even harmonics), the lateral/vertical mode, and the inner threshold trimmer, set once and for all.
+The gain of the control amplifier is four times that of the paper, to land on the curves of the
+manual. Unlike the soft glue, this limiter hears the whole spectrum: a kick drum pulls the whole mix
+down, as on the original. At 0 %, the valves are out of the circuit.
+
 ## Controls
 
 | Control | Effect |
@@ -79,7 +124,8 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 | **Gain link** | Takes off the output what the input adds, so that the saturation can be set without changing the volume. On by default. |
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
-| **Glue** | Compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). It sets in a few decibels above 0 VU, so it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
+| **Limiter** | What holds the level when Glue is turned up. Soft: the light compression described above. 1 to 6: the valve limiter, on one of the six positions of its release time switch, recalled beside the title. It can be switched while playing. |
+| **Glue** | With the soft limiter: compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). With the valve limiter: its threshold, with half of what a passage at +6 VU loses made up (4 dB at 100 %). It sets in a few decibels above 0 VU, so it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
 | **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
@@ -119,18 +165,25 @@ shows "Custom" as soon as another control does.
 | Parallel saturation | 15 | Vintage | +14 VU | 70 % | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
 | Lo-fi, 7.5 ips | 7.5 | Vintage | +8 VU | 40 % | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
 | Worn tape | 7.5 | Vintage | +4 VU | 30 % | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
+| Valves: vocal | 15 | Classic | +4 VU | 50 %, valves 2 | 50 % | 30 % | −10 % | 8 % | 0 % | 100 % |
+| Valves: squashed drums | 30 | Classic | +8 VU | 80 %, valves 1 | 30 % | 50 % | 0 % | 5 % | 0 % | 100 % |
+| Valves: master | 15 | Classic | +2 VU | 35 %, valves 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
 
 The presets are in `src/presets.rs` and their names in `src/i18n.rs`. Like the rest of the voicing,
 they were set from figures and have not been tuned by ear yet.
 
 ## Limits
 
-- **Latency.** The plugin reports 136 samples at 44.1 kHz, 144 at 48 kHz (3 ms), which the host
-  compensates. It is not meant for monitoring while recording.
-- **Sample rate.** The tape runs four times faster than the host up to 48 kHz, twice up to 96 kHz,
-  and at the host rate above.
-- **No model of a particular machine.** Bobine reproduces what tape machines have in common, with
-  orders of magnitude taken from studio recorders. It does not claim to match any of them.
+- **Latency.** The plugin reports 184 samples at 44.1 kHz, 192 at 48 kHz (4 ms), which the host
+  compensates, and which does not change with the controls. It is not meant for monitoring while recording.
+- **Sample rate.** The tape and the valve limiter run four times faster than the host up to 48 kHz,
+  twice up to 96 kHz, and at the host rate above.
+- **Processor use.** The valve limiter roughly doubles that of the plugin (from 3.5 % to 8 % of a
+  core in stereo at 48 kHz on the development machine).
+- **No model of a particular tape machine.** Bobine reproduces what tape machines have in common,
+  with orders of magnitude taken from studio recorders. It does not claim to match any of them. The
+  valve limiter follows one particular circuit, but was compared with no unit: it is not a
+  certified copy.
 - **Sample peaks.** The lamps of the VU meters, the output meter and its clip light read the
   highest sample, not the true peak between the samples, which can be a little higher.
 - No crosstalk between channels, no print-through, no noise reduction.
@@ -172,12 +225,13 @@ BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   #
 ```
 
 The sound is in `src/machine.rs` (the signal path and the voicing tables), `src/tape.rs` (the
-magnetisation), `src/oversample.rs`, `src/flutter.rs` and `src/filters.rs`. None of them depends on
+magnetisation), `src/glue.rs` and `src/valve.rs` (the two limiters), `src/oversample.rs`, `src/flutter.rs` and `src/filters.rs`. None of them depends on
 the plugin framework. `src/lib.rs` declares the parameters and `src/editor.rs` draws the interface.
 
 ## To do
 
 - Listen in Bitwig Studio on real mixes and adjust the voicing.
+- Listen to the valve limiter, and to its three presets.
 - Validate the CLAP plugin with clap-validator.
 - Plugin URL and release archive.
 

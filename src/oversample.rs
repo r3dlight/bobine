@@ -8,6 +8,8 @@ use std::f64::consts::PI;
 
 /// Half the number of input samples the filter spans. The round trip delays by twice as many.
 const HALF_SPAN: usize = 24;
+/// Highest oversampling factor.
+pub const MAX_FACTOR: usize = 8;
 /// Stopband attenuation the Kaiser window is designed for, in decibels.
 const ATTENUATION_DB: f64 = 90.0;
 
@@ -48,7 +50,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 impl Oversampler {
     /// `factor` 1 does nothing; 2, 4 or 8 process at that many times the sample rate.
     pub fn new(factor: usize) -> Self {
-        let factor = factor.max(1);
+        let factor = factor.clamp(1, MAX_FACTOR);
         if factor == 1 {
             return Self {
                 factor,
@@ -130,16 +132,42 @@ impl Oversampler {
         if self.factor == 1 {
             return f(x);
         }
+        let mut samples = [0.0; MAX_FACTOR];
+        let samples = &mut samples[..self.factor];
+        self.up(x, samples);
+        for sample in samples.iter_mut() {
+            *sample = f(*sample);
+        }
+        self.down(samples)
+    }
+
+    /// The first half of [`process`](Self::process): one sample becomes the `factor` first ones
+    /// of `samples`.
+    #[inline]
+    pub fn up(&mut self, x: f64, samples: &mut [f64]) {
+        if self.factor == 1 {
+            samples[0] = x;
+            return;
+        }
         let span = self.span;
         self.up_history[self.up_position] = x;
         self.up_history[self.up_position + span] = x;
         self.up_position = (self.up_position + 1) % span;
         let history = &self.up_history[self.up_position..self.up_position + span];
+        for (phase, sample) in samples[..self.factor].iter_mut().enumerate() {
+            *sample = dot(history, &self.up_taps[phase * span..(phase + 1) * span]);
+        }
+    }
 
+    /// The second half: the `factor` first of `samples` become one sample at the original rate.
+    #[inline]
+    pub fn down(&mut self, samples: &[f64]) -> f64 {
+        if self.factor == 1 {
+            return samples[0];
+        }
         let length = self.down_taps.len();
         let mut output = 0.0;
-        for phase in 0..self.factor {
-            let y = f(dot(history, &self.up_taps[phase * span..(phase + 1) * span]));
+        for (phase, &y) in samples[..self.factor].iter().enumerate() {
             self.down_history[self.down_position] = y;
             self.down_history[self.down_position + length] = y;
             self.down_position = (self.down_position + 1) % length;

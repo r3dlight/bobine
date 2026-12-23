@@ -2,8 +2,9 @@
 //!
 //! Signal path of each track:
 //!
-//! 1. input gain: how hard the tape is driven, and the glue ([`crate::glue`]), a gentle
-//!    compression of that level, the same on every track;
+//! 1. input gain: how hard the tape is driven, and the glue, which holds that level, the same on
+//!    every track: either a gentle compression ([`crate::glue`]) or a valve limiter of the late
+//!    fifties ([`crate::valve`]), oversampled;
 //! 2. record equalisation, which lifts the highs before the tape, so that they saturate first;
 //! 3. the tape itself ([`crate::tape`]), oversampled;
 //! 4. playback equalisation, the exact opposite of step 2;
@@ -19,8 +20,9 @@
 use crate::filters::{Biquad, Coeffs};
 use crate::flutter::{DelayLine, Interpolator, Transport, BASE_DELAY_SECONDS};
 use crate::glue::Glue;
-use crate::oversample::Oversampler;
+use crate::oversample::{Oversampler, MAX_FACTOR};
 use crate::tape::{Tape, TapeParams};
+use crate::valve::{self, Sidechain, Stage, NETWORKS, ZERO_VU_VOLTS};
 
 /// Peak amplitude of a sine at 0 VU: −18 dBFS.
 pub const ZERO_VU: f64 = 0.125_892_541;
@@ -62,6 +64,16 @@ pub enum Formula {
     Vintage,
 }
 
+/// What the glue is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limiter {
+    /// A gentle compressor with a wide knee, which lets the attacks through.
+    Soft,
+    /// A valve limiter, with its time-constant switch on one of the six positions (0 to 5). The
+    /// glue control is its threshold.
+    Valve(usize),
+}
+
 /// Position of every control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -86,6 +98,7 @@ pub struct Settings {
     pub warmth: f64,
     /// Compression of the level sent to the tape, 0 (none) to 1.
     pub glue: f64,
+    pub limiter: Limiter,
 }
 
 impl Default for Settings {
@@ -102,6 +115,7 @@ impl Default for Settings {
             mix: 1.0,
             warmth: 0.3,
             glue: 0.2,
+            limiter: Limiter::Soft,
         }
     }
 }
@@ -314,6 +328,15 @@ struct Track {
     hiss: Hiss,
     /// What the glue hears of this track.
     detector: Biquad,
+    /// The valve limiter: its two halves, the oversampling around them, the oversampled samples
+    /// of the moment and what came out of it during the block.
+    valve: Stage,
+    valve_oversampler: Oversampler,
+    phases: [f64; MAX_FACTOR],
+    limited: [f64; BLOCK],
+    /// The level held by the soft glue waits here for as long as the oversampling of the valves
+    /// takes, so that the delay of the machine is the same with either.
+    soft: DelayLine,
     flutter: DelayLine,
     /// The untouched signal, delayed like the processed one.
     dry: DelayLine,
@@ -341,10 +364,18 @@ impl Track {
         ] {
             filter.reset();
         }
+        self.reset_valve();
+        self.soft.reset();
         self.flutter.reset();
         self.dry.reset();
         self.vu = 0.0;
         self.source_vu = 0.0;
+    }
+
+    fn reset_valve(&mut self) {
+        self.valve.reset();
+        self.valve_oversampler.reset();
+        self.limited = [0.0; BLOCK];
     }
 }
 
@@ -385,7 +416,18 @@ pub struct Machine {
     /// Deepest gain reduction of the glue during the last call to [`process`](Self::process), in
     /// decibels.
     reduction: f32,
+    /// The control amplifier of the valve limiter, which listens to the loudest track.
+    sidechain: Sidechain,
+    /// Share of the valve limiter in the level sent to the tape, 0 (the soft glue) to 1. It moves
+    /// in a straight line and is eased when it is used, see [`LIMITER_SWITCH_SECONDS`].
+    valve_share: f64,
+    /// Whether the valves were working on the last sample.
+    valve_running: bool,
 }
+
+/// Seconds one kind of glue takes to give way to the other. The valves start from rest: the
+/// millisecond their oversampling needs to fill up is over before they are heard.
+const LIMITER_SWITCH_SECONDS: f64 = 0.03;
 
 /// Corner of the high-pass filter (12 dB per octave) in front of the detector of the glue.
 const GLUE_LISTENS_ABOVE_HZ: f64 = 100.0;
@@ -434,7 +476,8 @@ impl Machine {
         let tracks: Vec<Track> = (0..channels.max(1))
             .map(|index| {
                 let oversampler = Oversampler::new(factor);
-                let latency = oversampler.latency() + flutter_delay;
+                let valve_oversampler = Oversampler::new(factor);
+                let latency = valve_oversampler.latency() + oversampler.latency() + flutter_delay;
                 Track {
                     oversampler,
                     tape: Tape::default(),
@@ -450,6 +493,11 @@ impl Machine {
                     // Each track has its own hiss, as on a real tape.
                     hiss: Hiss::new(sample_rate, 0x9E37_79B9 ^ (index as u32 + 1).wrapping_mul(0x85EB_CA6B)),
                     detector: Biquad::default(),
+                    valve: Stage::default(),
+                    soft: DelayLine::new(valve_oversampler.latency()),
+                    valve_oversampler,
+                    phases: [0.0; MAX_FACTOR],
+                    limited: [0.0; BLOCK],
                     flutter: DelayLine::new(2 * flutter_delay),
                     // Long enough to follow the swing of the transport.
                     dry: DelayLine::new(latency + flutter_delay),
@@ -458,7 +506,9 @@ impl Machine {
                 }
             })
             .collect();
-        let latency = tracks[0].oversampler.latency() + flutter_delay;
+        let latency = tracks[0].valve_oversampler.latency() + tracks[0].oversampler.latency() + flutter_delay;
+        // Worked out once, here and not while the audio runs.
+        valve::makeup_db(0.0);
         let mut machine = Machine {
             sample_rate,
             tracks,
@@ -479,6 +529,9 @@ impl Machine {
             glue: Glue::new(sample_rate),
             detector: Coeffs::highpass(sample_rate, GLUE_LISTENS_ABOVE_HZ, 0.707),
             reduction: 0.0,
+            sidechain: Sidechain::new(sample_rate * factor as f64),
+            valve_share: 0.0,
+            valve_running: false,
         };
         machine.reset();
         machine
@@ -507,6 +560,9 @@ impl Machine {
         self.loud = 0.0;
         self.glue.reset();
         self.reduction = 0.0;
+        self.sidechain.reset();
+        self.valve_share = 0.0;
+        self.valve_running = false;
     }
 
     /// Level sent to the tape on a track, on a VU scale: 1 is 0 VU (a sine at −18 dBFS).
@@ -554,6 +610,15 @@ impl Machine {
         let output_target = db_to_gain(settings.output_db);
         let mix_target = settings.mix.clamp(0.0, 1.0);
         let follow_target = if mix_target > 0.0 { 1.0 } else { 0.0 };
+        // With the glue at zero the valves are out of the way, like the soft glue.
+        let (network, valve_target) = match settings.limiter {
+            Limiter::Valve(position) if settings.glue > 0.0 => (&NETWORKS[position.min(NETWORKS.len() - 1)], 1.0),
+            Limiter::Valve(position) => (&NETWORKS[position.min(NETWORKS.len() - 1)], 0.0),
+            Limiter::Soft => (&NETWORKS[0], 0.0),
+        };
+        if self.control.is_none() {
+            self.valve_share = valve_target;
+        }
         let (mut voicing, mut curves) = self.control.unwrap_or_else(|| {
             (self.input_gain, self.output_gain, self.mix) = (input_target, output_target, mix_target);
             self.dry_follow = follow_target;
@@ -570,6 +635,12 @@ impl Machine {
         let gain_step = 1.0 - (-1.0 / (0.020 * self.sample_rate)).exp();
         // A VU meter averages the rectified signal and takes 300 ms to settle.
         let follow_step = 1.0 / (DRY_FOLLOW_SECONDS * self.sample_rate);
+        let valve_step = 1.0 / (LIMITER_SWITCH_SECONDS * self.sample_rate);
+        let to_volts = ZERO_VU_VOLTS / ZERO_VU;
+        let valve_ohms = self.sidechain.output_ohms();
+        let factor = self.tracks[0].valve_oversampler.factor();
+        let wait = self.tracks[0].valve_oversampler.latency() as f64;
+        let mut shares = [0.0; BLOCK];
         let vu_step = 1.0 - (-1.0 / (0.065 * self.sample_rate)).exp();
         let vu_scale = std::f64::consts::FRAC_PI_2 / ZERO_VU;
         // The loud passages: up in 2 s, down in 20 s, block by block.
@@ -618,7 +689,52 @@ impl Machine {
                     level = level.max(heard.abs());
                 }
                 squeeze[n] = self.glue.next(level * self.input_gain / ZERO_VU, voicing.glue);
-                self.reduction = self.reduction.min(self.glue.reduction_db() as f32);
+
+                self.valve_share = if valve_target > self.valve_share {
+                    (self.valve_share + valve_step).min(1.0)
+                } else {
+                    (self.valve_share - valve_step).max(0.0)
+                };
+                shares[n] = self.valve_share * self.valve_share * (3.0 - 2.0 * self.valve_share);
+                if self.valve_share > 0.0 {
+                    if !self.valve_running {
+                        self.valve_running = true;
+                        self.sidechain.reset();
+                        for track in &mut self.tracks {
+                            track.reset_valve();
+                        }
+                    }
+                    let used = self.tracks.len().min(channels.len());
+                    for (track, channel) in self.tracks.iter_mut().zip(channels.iter()) {
+                        let line = channel[start + n] as f64 * self.input_gain * to_volts;
+                        track.valve_oversampler.up(line, &mut track.phases);
+                    }
+                    // The control amplifier listens to what comes out of the valves, the loudest
+                    // track, and holds them all alike.
+                    for phase in 0..factor {
+                        let control = self.sidechain.control();
+                        let mut loudest = 0.0f64;
+                        for track in &mut self.tracks[..used] {
+                            let output = track.valve.process(track.phases[phase], control, valve_ohms);
+                            track.phases[phase] = output;
+                            loudest = loudest.max(output.abs());
+                        }
+                        self.sidechain.step(loudest, voicing.glue, network);
+                    }
+                    let back = db_to_gain(valve::makeup_db(voicing.glue)) / to_volts;
+                    for track in &mut self.tracks[..used] {
+                        track.limited[n] = track.valve_oversampler.down(&track.phases) * back;
+                    }
+                } else {
+                    self.valve_running = false;
+                }
+                // The meter shows the one that is heard.
+                let reduction = if self.valve_share >= 0.5 {
+                    self.sidechain.reduction_db()
+                } else {
+                    self.glue.reduction_db()
+                };
+                self.reduction = self.reduction.min(reduction as f32);
             }
 
             let latency = self.latency as f64;
@@ -632,7 +748,11 @@ impl Machine {
                     let dry = *sample as f64;
                     track.dry.push(dry);
 
-                    let mut x = dry * input_gain * squeeze[n];
+                    track.soft.push(dry * input_gain * squeeze[n]);
+                    let mut x = track.soft.read(interpolator, wait);
+                    if shares[n] > 0.0 {
+                        x += shares[n] * (track.limited[n] - x);
+                    }
                     peak = peak.max(x.abs());
                     track.vu += (x.abs() * vu_scale - track.vu) * vu_step;
                     track.source_vu += (dry.abs() * vu_scale - track.source_vu) * vu_step;
@@ -1005,6 +1125,125 @@ mod tests {
         assert!((reduction(400.0) + 6.0).abs() < 0.8, "400 Hz: {} dB", reduction(400.0));
     }
 
+    fn valves(glue: f64, position: usize) -> Settings {
+        Settings {
+            glue,
+            limiter: Limiter::Valve(position),
+            ..plain()
+        }
+    }
+
+    #[test]
+    fn the_valve_limiter_holds_the_loud_passages_and_leaves_the_quiet_ones() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            let none = Settings { glue: 0.0, ..plain() };
+            for position in [0, 3, 5] {
+                // 20 dB under 0 VU: nothing but the make-up gain.
+                let quiet = gain_db(&valves(0.6, position), sample_rate, 1_000.0, 0.1 * ZERO_VU)
+                    - gain_db(&none, sample_rate, 1_000.0, 0.1 * ZERO_VU);
+                assert!(
+                    (quiet - valve::makeup_db(0.6)).abs() < 0.3,
+                    "{sample_rate} Hz {position}: {quiet} dB"
+                );
+                // 8 dB over: held down, and all the more as the threshold is turned up.
+                let loud = |glue: f64| {
+                    gain_db(&valves(glue, position), sample_rate, 1_000.0, 2.5 * ZERO_VU)
+                        - gain_db(&none, sample_rate, 1_000.0, 2.5 * ZERO_VU)
+                        - valve::makeup_db(glue)
+                };
+                let (some, more, most) = (loud(0.3), loud(0.6), loud(1.0));
+                assert!(
+                    some < -0.5 && more < some - 2.0 && most < more - 1.5,
+                    "{sample_rate} Hz: {some} {more} {most}"
+                );
+                assert!(most > -14.0, "{sample_rate} Hz: {most}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_valve_limiter_at_zero_is_out_of_the_way() {
+        let sample_rate = 48_000.0;
+        let input = sine(sample_rate, 440.0, 3.0 * ZERO_VU, 0.5);
+        let mut soft = Machine::new(sample_rate, 1);
+        let mut valve = Machine::new(sample_rate, 1);
+        let expected = run(&mut soft, &Settings { glue: 0.0, ..plain() }, &input);
+        let output = run(&mut valve, &valves(0.0, 2), &input);
+        assert_eq!(output, expected);
+        assert_eq!(valve.gain_reduction_db(), 0.0);
+    }
+
+    #[test]
+    fn the_delay_is_the_same_with_either_glue() {
+        for sample_rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            // A click, quiet enough for nothing to bend it: it comes out at the same sample.
+            let mut input = vec![0.0f32; 4_000];
+            input[100] = 0.01;
+            let peak_at = |settings: &Settings| {
+                let mut machine = Machine::new(sample_rate, 1);
+                let output = run(&mut machine, settings, &input);
+                let (at, _) =
+                    output.iter().enumerate().fold(
+                        (0, 0.0f32),
+                        |best, (n, y)| if y.abs() > best.1 { (n, y.abs()) } else { best },
+                    );
+                (at, machine.latency())
+            };
+            let (soft, latency) = peak_at(&Settings { glue: 0.5, ..plain() });
+            let (valve, same) = peak_at(&valves(0.5, 0));
+            assert_eq!(latency, same);
+            assert_eq!(soft, valve, "{sample_rate} Hz");
+            assert!(
+                (soft as i64 - 100 - latency as i64).abs() <= 2,
+                "{sample_rate} Hz: {soft} for {latency}"
+            );
+        }
+    }
+
+    #[test]
+    fn switching_the_glue_while_playing_does_not_click() {
+        let sample_rate = 48_000.0;
+        let input = sine(sample_rate, 100.0, 2.0 * ZERO_VU, 1.5);
+        let mut machine = Machine::new(sample_rate, 1);
+        let mut output = Vec::new();
+        for (index, chunk) in input.chunks(12_000).enumerate() {
+            let settings = if index % 2 == 0 {
+                Settings { glue: 0.6, ..plain() }
+            } else {
+                valves(0.6, 1)
+            };
+            let mut block = chunk.to_vec();
+            machine.process(&settings, &mut [&mut block]);
+            output.extend(block);
+        }
+        // A 100 Hz sine moves by 1.3 % of its amplitude from one sample to the next at most.
+        let peak = output[24_000..].iter().fold(0.0f32, |peak, y| peak.max(y.abs()));
+        let jump = output[6_000..]
+            .windows(2)
+            .fold(0.0f32, |jump, pair| jump.max((pair[1] - pair[0]).abs()));
+        assert!(jump < 0.03 * peak, "a jump of {jump} for a peak of {peak}");
+    }
+
+    #[test]
+    fn the_valve_limiter_holds_both_tracks_alike() {
+        let sample_rate = 48_000.0;
+        let mut machine = Machine::new(sample_rate, 2);
+        // Loud on the left, quiet on the right: the right goes down with the left.
+        let mut left = sine(sample_rate, 1_000.0, 3.0 * ZERO_VU, 1.0);
+        let mut right = sine(sample_rate, 1_000.0, 0.05 * ZERO_VU, 1.0);
+        machine.process(&valves(1.0, 0), &mut [&mut left, &mut right]);
+        let held = level(&right, sample_rate, 1_000.0);
+        assert!(machine.gain_reduction_db() < -6.0, "{}", machine.gain_reduction_db());
+        let mut machine = Machine::new(sample_rate, 2);
+        let mut left = sine(sample_rate, 1_000.0, 0.05 * ZERO_VU, 1.0);
+        let mut right = sine(sample_rate, 1_000.0, 0.05 * ZERO_VU, 1.0);
+        machine.process(&valves(1.0, 0), &mut [&mut left, &mut right]);
+        let free = level(&right, sample_rate, 1_000.0);
+        let difference = 20.0 * (held / free).log10();
+        assert!(difference < -6.0, "{difference} dB");
+        assert!(machine.gain_reduction_db() > -0.1);
+    }
+
     #[test]
     fn a_slower_tape_has_softer_highs() {
         let at = |speed| {
@@ -1177,6 +1416,7 @@ mod tests {
             mix: 0.5,
             warmth: 0.9,
             glue: 0.9,
+            limiter: Limiter::Soft,
         };
         for sample_rate in [44_100.0, 48_000.0] {
             // Two different tracks, the louder one on the right.
@@ -1270,10 +1510,11 @@ mod tests {
                     })
                     .collect()
             };
-            for (speed, formula, scale) in [
-                (Speed::Slow, Formula::Vintage, 1.0),
-                (Speed::Fast, Formula::Modern, 30.0),
-                (Speed::Medium, Formula::Classic, 0.0),
+            for (speed, formula, scale, limiter) in [
+                (Speed::Slow, Formula::Vintage, 1.0, Limiter::Soft),
+                (Speed::Fast, Formula::Modern, 30.0, Limiter::Valve(5)),
+                (Speed::Medium, Formula::Classic, 0.0, Limiter::Valve(0)),
+                (Speed::Medium, Formula::Classic, 30.0, Limiter::Valve(2)),
             ] {
                 let settings = Settings {
                     input_db: 24.0,
@@ -1287,6 +1528,7 @@ mod tests {
                     mix: 1.0,
                     warmth: 1.0,
                     glue: 1.0,
+                    limiter,
                 };
                 let (mut left, mut right) = (noise(scale), noise(scale));
                 machine.process(&settings, &mut [&mut left, &mut right]);
