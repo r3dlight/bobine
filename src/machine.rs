@@ -1225,6 +1225,38 @@ mod tests {
     }
 
     #[test]
+    fn the_valve_limiter_does_the_same_whatever_the_size_of_the_buffers() {
+        let sample_rate = 48_000.0;
+        // Bursts on the left, a steady tone on the right, and a switch of glue on the way.
+        let left: Vec<f32> = sine(sample_rate, 220.0, 4.0 * ZERO_VU, 0.6)
+            .iter()
+            .enumerate()
+            .map(|(n, y)| if (n / 4_800) % 2 == 0 { *y } else { 0.05 * y })
+            .collect();
+        let right = sine(sample_rate, 3_000.0, ZERO_VU, 0.6);
+        let render = |size: usize| {
+            let mut machine = Machine::new(sample_rate, 2);
+            let (mut left, mut right) = (left.clone(), right.clone());
+            let mut done = 0;
+            for (l, r) in left.chunks_mut(size).zip(right.chunks_mut(size)) {
+                let settings = if done < 9_600 {
+                    Settings { glue: 0.7, ..plain() }
+                } else {
+                    valves(0.7, 5)
+                };
+                done += l.len();
+                machine.process(&settings, &mut [l, r]);
+            }
+            (left, right)
+        };
+        // 9 600 is a multiple of each size, so the switch falls on the same sample.
+        let reference = render(9_600);
+        for size in [1, 32, 50, 480] {
+            assert_eq!(render(size), reference, "buffers of {size}");
+        }
+    }
+
+    #[test]
     fn the_valve_limiter_holds_both_tracks_alike() {
         let sample_rate = 48_000.0;
         let mut machine = Machine::new(sample_rate, 2);

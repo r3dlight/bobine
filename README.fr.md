@@ -38,8 +38,9 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
     l'entrée à l'échantillon près : un test d'annulation contre la piste intacte ne s'annule plus
     (il s'annule toujours à 0 %).
 - **Le limiteur à lampes est le dernier arrivé, et n'a jamais été écouté.** Il a été vérifié par
-  le calcul seulement : ses courbes statiques sont à 1,5 dB en moyenne de celles de la notice du
-  Fairchild 670 (lues sur une figure), ses temps de retour sont ceux du circuit. Aucune comparaison
+  le calcul seulement : ses courbes statiques sont à 1,5 dB (écart quadratique moyen, 2,4 dB au
+  pire) de celles de la notice du Fairchild 670, lues à l'œil sur une figure ; ses temps de retour
+  sont ceux du circuit. Aucune comparaison
   avec un vrai appareil ni avec un autre plugin n'a été faite. Pour lui faire de la place, la
   latence est passée de 144 à 192 échantillons à 48 kHz, quel que soit le limiteur choisi.
 
@@ -105,7 +106,7 @@ de cet article ; rien n'est repris d'un autre plugin.
   l'appareil d'origine : 0,3 s, 0,8 s, 2 s, 5 s ; en 5, 2 s après un pic et jusqu'à 10 s si le
   niveau reste fort ; en 6, 0,3 s après un pic et jusqu'à 25 s. Mesuré sur le modèle, pour revenir
   aux deux tiers : 0,14 s, 0,4 s, 1,2 s, 2,3 s ; en 5, de 0,6 s (après 50 ms de signal) à 3,6 s
-  (après 10 s) ; en 6, de 0,2 s à 7,6 s.
+  (après 10 s) ; en 6, de 0,13 s à 9 s.
 - **Colle est son seuil.** Réduction mesurée sur une sinusoïde tenue, à 1 kHz :
 
   | Colle | 0 VU | +6 VU | +12 VU | Gain rattrapé |
@@ -115,7 +116,9 @@ de cet article ; rien n'est repris d'un autre plugin.
   | 75 % | 2,6 dB | 6,5 dB | 11,2 dB | 3,2 dB |
   | 100 % | 4,0 dB | 8,4 dB | 12,0 dB | 4,2 dB |
 
-Ce qui n'est pas modélisé : les transformateurs, l'alimentation, l'écart entre les deux moitiés
+Ce qui n'est pas modélisé : les transformateurs, donc la charge qu'ils mettent sur les plaques
+des lampes (elles sont tenues ici à la tension d'alimentation, alors que dans le circuit elles
+bougent avec le signal, ce qui change le gain et la forme de la distorsion), l'alimentation, l'écart entre les deux moitiés
 (donc aucun harmonique pair), le mode latéral/vertical, et le réglage interne du seuil, fixé une
 fois pour toutes. Le gain de la chaîne de commande a été multiplié par quatre par rapport à
 l'article pour retrouver les courbes de la notice. À la différence de la colle douce, ce limiteur

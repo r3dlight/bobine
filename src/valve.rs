@@ -14,9 +14,10 @@
 //! - the six positions of the time-constant switch are the six networks of the paper. In the last
 //!   two, more capacitors fill slowly under a sustained level and hold the gain down for seconds.
 //!
-//! What is not modelled: the transformers (their values in the paper do not settle a frequency
-//! response), the power supply, the mismatch between the two halves, and the lateral/vertical
-//! mode. One control voltage serves both channels, where the original has one per channel: the
+//! What is not modelled: the transformers, hence the load they put on the plates, which are held
+//! at the supply voltage here (in the circuit they swing with the signal, which changes the gain
+//! and the shape of the distortion); the power supply; the mismatch between the two halves; and
+//! the lateral/vertical mode. One control voltage serves both channels, where the original has one per channel: the
 //! stereo image does not move.
 //!
 //! Voltages are those of the circuit. A sine at 0 VU is +4 dBm on the line, 1.228 V RMS.
@@ -57,8 +58,10 @@ const CATHODE_SETTLING: f64 = 0.35;
 const GRID_DRIVE: f64 = 1.6;
 
 /// The control amplifier. Its input is the output of the limiter through a transformer and the
-/// threshold control (the "AC threshold" of the original, 0 to 1).
-const DETECTOR_GAIN: f64 = 3.29;
+/// threshold control (the "AC threshold" of the original, 0 to 1). The transformer steps up 17
+/// times; fed from 600 Ω into 1380 Ω beside its load of 152 kΩ (526 Ω seen from the line), it
+/// gives 6.6 times the output, and each half of the amplifier gets half of that.
+const DETECTOR_GAIN: f64 = 3.3;
 /// Dead zone of the first stage, in volts, set by a trimmer inside the original (the "DC
 /// threshold", 0 to 1): 12.2 × (position + 0.1).
 const DEAD_ZONE_VOLTS: f64 = dead_zone(0.3);
@@ -67,9 +70,10 @@ const DEAD_ZONE_VOLTS: f64 = dead_zone(0.3);
 const fn dead_zone(trimmer: f64) -> f64 {
     12.2 * (trimmer + 0.1)
 }
-/// The paper gives 8.4 for the two stages that follow. With the simpler signal stage used here
-/// that leaves the limiting too shallow: four times as much brings the three curves of the
-/// instruction manual of the original within 1.5 dB (see the tests).
+/// The paper gives 8.4 for the two stages that follow. With the signal stage used here, simpler
+/// and driven less hard than in the paper, that leaves the limiting too shallow: four times as
+/// much brings the three curves of the instruction manual of the original within 1.5 dB (root
+/// mean square; see the tests).
 const AMPLIFIER_GAIN: f64 = 4.0 * 8.4;
 const AMPLIFIER_SWING_VOLTS: f64 = 100.0;
 /// The rectifier: two germanium diodes and the output resistance of the amplifier.
@@ -85,10 +89,14 @@ const RECTIFIER_AMPERES: f64 = 0.5;
 pub struct Network {
     capacitor: f64,
     resistor: f64,
-    /// Conductance of the resistor to the second capacitor, and from the second to the third.
+    /// Conductance of the resistor between the first capacitor and the second one, and between
+    /// the first and the third.
     second: f64,
     third: f64,
 }
+
+/// What empties a capacitor whose resistor is switched out: as much as that resistor (100 kΩ).
+const OPEN_BRANCH_SIEMENS: f64 = 1.0 / 100e3;
 
 const SECOND_FARADS: f64 = 8e-6;
 const THIRD_FARADS: f64 = 20e-6;
@@ -310,18 +318,30 @@ impl Sidechain {
         let bend = RECTIFIER_SHAPE * over / (2.0 * DIODE_VOLTS) - RECTIFIER_SHAPE;
         let nominal = 2.0 * DIODE_VOLTS / (RECTIFIER_SHAPE * RECTIFIER_OHMS) * soft_plus(bend);
         let current = nominal - RECTIFIER_AMPERES / 10.0 * soft_plus(10.0 * nominal / RECTIFIER_AMPERES - 10.0);
-        // The capacitors: charged by the rectifier, emptied by the resistor, and levelling with
-        // one another through the two other resistors. The charging is taken as a conductance and
+        // The first capacitor: charged by the rectifier, emptied by the resistor, and levelling
+        // with the two others through their resistors. The charging is taken as a conductance and
         // solved with the new voltage, which keeps the step stable whatever the sample rate.
         let charging = if over > 1e-9 { current / over } else { 0.0 };
         let leak = 1.0 / network.resistor;
         let pace = self.step / network.capacitor;
-        let into_second = network.second * (first - second);
-        let new_first = (first + pace * (charging * swing - into_second)) / (1.0 + pace * (charging + leak));
-        let into_third = network.third * (second - third);
-        let new_second = second + self.step / SECOND_FARADS * (into_second - into_third);
+        // Each of the two other capacitors hangs from the first one by its own resistor (figure 8).
+        // One whose resistor is switched out empties instead, as if through that resistor: left
+        // charged, it would pull the gain down when a later position connects it again.
+        let branch = |conductance: f64, charge: f64| {
+            if conductance > 0.0 {
+                conductance * (first - charge)
+            } else {
+                -OPEN_BRANCH_SIEMENS * charge
+            }
+        };
+        let (into_second, into_third) = (branch(network.second, second), branch(network.third, third));
+        let taken = network.second * (first - second) + network.third * (first - third);
+        let new_first = (first + pace * (charging * swing - taken)) / (1.0 + pace * (charging + leak));
+        let new_second = second + self.step / SECOND_FARADS * into_second;
         let new_third = third + self.step / THIRD_FARADS * into_third;
-        self.charge = [new_first.max(0.0), new_second.max(0.0), new_third.max(0.0)];
+        // Nothing is left to trail down for ever towards zero.
+        let settle = |charge: f64| if charge > 1e-9 { charge } else { 0.0 };
+        self.charge = [settle(new_first), settle(new_second), settle(new_third)];
     }
 
     /// Gain reduction the control voltage stands for, in decibels (0 or less), on a small signal.
@@ -431,7 +451,7 @@ mod tests {
                 let output = bench.sine(*level, 1000.0, threshold, 0, 0.3);
                 let measured = rms_dbm(&output[output.len() * 2 / 3..]);
                 assert!(
-                    (measured - wanted).abs() < 3.5,
+                    (measured - wanted).abs() < 2.6,
                     "{threshold} {trimmer} {level}: {measured}"
                 );
                 error += (measured - wanted) * (measured - wanted);
@@ -521,7 +541,23 @@ mod tests {
         let fifth = [0.05, 1.0, 10.0].map(|held| times(4, held).1);
         assert!(fifth[0] < 0.8 && fifth[1] > 2.0 && fifth[2] > 3.0, "{fifth:?}");
         let sixth = [0.05, 1.0, 10.0].map(|held| times(5, held).1);
-        assert!(sixth[0] < 0.3 && sixth[1] > 0.45 && sixth[2] > 6.0, "{sixth:?}");
+        assert!(sixth[0] < 0.2 && sixth[1] > 2.5 && sixth[2] > 7.0, "{sixth:?}");
+    }
+
+    #[test]
+    fn a_capacitor_switched_out_does_not_come_back_charged() {
+        // The sixth position under a sustained level fills the slow capacitors; after ten seconds
+        // on the first position they are empty, and going back to the sixth brings nothing down.
+        let mut bench = Bench::new();
+        bench.sine(14.0, 1000.0, 1.0, 5, 10.0);
+        bench.silence(0, 10.0);
+        assert!(bench.sidechain.reduction_db() > -0.01);
+        bench.silence(5, 0.5);
+        assert!(
+            bench.sidechain.reduction_db() > -0.05,
+            "{}",
+            bench.sidechain.reduction_db()
+        );
     }
 
     #[test]

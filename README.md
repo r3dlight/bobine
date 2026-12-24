@@ -36,8 +36,9 @@ Bobine is new. What has been verified so far:
     processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
     test against the untouched track does not cancel any more (it still does at 0 %).
 - **The valve limiter is the latest addition, and has never been listened to.** It was checked by
-  computation only: its static curves are within 1.5 dB on average of those of the Fairchild 670
-  instruction manual (read off a figure), and its release times are those of the circuit. It was
+  computation only: its static curves are within 1.5 dB (root mean square, 2.4 dB at worst) of those
+  of the Fairchild 670 instruction manual, read by eye off a figure; its release times are those of
+  the circuit. It was
   compared neither with a real unit nor with another plugin. To make room for it, the latency went
   from 144 to 192 samples at 48 kHz, whichever limiter is chosen.
 
@@ -100,7 +101,7 @@ taken from another plugin.
   original unit: 0.3 s, 0.8 s, 2 s, 5 s; on 5, 2 s after a peak and up to 10 s if the level stays
   high; on 6, 0.3 s after a peak and up to 25 s. Measured on the model, to come back two thirds of
   the way: 0.14 s, 0.4 s, 1.2 s, 2.3 s; on 5, from 0.6 s (after 50 ms of signal) to 3.6 s (after
-  10 s); on 6, from 0.2 s to 7.6 s.
+  10 s); on 6, from 0.13 s to 9 s.
 - **Glue is its threshold.** Reduction measured on a steady sine at 1 kHz:
 
   | Glue | 0 VU | +6 VU | +12 VU | Gain made up |
@@ -110,7 +111,9 @@ taken from another plugin.
   | 75 % | 2.6 dB | 6.5 dB | 11.2 dB | 3.2 dB |
   | 100 % | 4.0 dB | 8.4 dB | 12.0 dB | 4.2 dB |
 
-Not modelled: the transformers, the power supply, the mismatch between the two halves (hence no
+Not modelled: the transformers, hence the load they put on the plates of the valves (held here at
+the supply voltage, whereas in the circuit they swing with the signal, which changes the gain and
+the shape of the distortion), the power supply, the mismatch between the two halves (hence no
 even harmonics), the lateral/vertical mode, and the inner threshold trimmer, set once and for all.
 The gain of the control amplifier is four times that of the paper, to land on the curves of the
 manual. Unlike the soft glue, this limiter hears the whole spectrum: a kick drum pulls the whole mix
