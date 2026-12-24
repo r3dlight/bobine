@@ -97,11 +97,11 @@ pub const PRESETS: [Preset; COUNT] = [
     // Worn tape.
     preset(4.0, Speed::Slow, Formula::Vintage, 0.50, -0.60, 0.85, 0.30, 1.0, 0.50, 0.30),
     // Valves: vocal. A quick release that follows the phrases.
-    preset(4.0, Speed::Medium, Formula::Classic, 0.30, -0.10, 0.08, 0.00, 1.0, 0.50, 0.50).valves(2),
+    preset(4.0, Speed::Medium, Formula::Classic, 0.30, -0.10, 0.08, 0.00, 1.0, 0.50, 0.75).valves(2),
     // Valves: squashed drums. The fastest position, pushed hard.
-    preset(8.0, Speed::Fast, Formula::Classic, 0.50, 0.00, 0.05, 0.00, 1.0, 0.30, 0.80).valves(1),
+    preset(8.0, Speed::Fast, Formula::Classic, 0.50, 0.00, 0.05, 0.00, 1.0, 0.30, 1.00).valves(1),
     // Valves: master. A release that lengthens when the music stays loud.
-    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25, 0.35).valves(5),
+    preset(2.0, Speed::Medium, Formula::Classic, 0.40, 0.00, 0.10, 0.00, 1.0, 0.25, 0.60).valves(5),
 ];
 
 impl Preset {

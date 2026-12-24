@@ -22,7 +22,7 @@ use crate::flutter::{DelayLine, Interpolator, Transport, BASE_DELAY_SECONDS};
 use crate::glue::Glue;
 use crate::oversample::{Oversampler, MAX_FACTOR};
 use crate::tape::{Tape, TapeParams};
-use crate::valve::{self, Sidechain, Stage, NETWORKS, ZERO_VU_VOLTS};
+use crate::valve::{Circuit, Sidechain, Stage, NETWORKS, ZERO_VU_VOLTS};
 
 /// Peak amplitude of a sine at 0 VU: −18 dBFS.
 pub const ZERO_VU: f64 = 0.125_892_541;
@@ -416,7 +416,9 @@ pub struct Machine {
     /// Deepest gain reduction of the glue during the last call to [`process`](Self::process), in
     /// decibels.
     reduction: f32,
-    /// The control amplifier of the valve limiter, which listens to the loudest track.
+    /// The valve limiter: what its circuit comes down to at the rate it runs at, and its control
+    /// amplifier, which listens to the loudest track.
+    circuit: Circuit,
     sidechain: Sidechain,
     /// Share of the valve limiter in the level sent to the tape, 0 (the soft glue) to 1. It moves
     /// in a straight line and is eased when it is used, see [`LIMITER_SWITCH_SECONDS`].
@@ -472,11 +474,14 @@ pub fn oversampling_for(sample_rate: f64) -> usize {
 impl Machine {
     pub fn new(sample_rate: f64, channels: usize) -> Self {
         let factor = oversampling_for(sample_rate);
+        // The valve limiter runs at the rate of the tape: at half of it, what the fifth and seventh
+        // harmonics of loud highs fold back into the band comes 20 dB higher.
+        let valve_factor = factor;
         let flutter_delay = (BASE_DELAY_SECONDS * sample_rate).round() as usize;
         let tracks: Vec<Track> = (0..channels.max(1))
             .map(|index| {
                 let oversampler = Oversampler::new(factor);
-                let valve_oversampler = Oversampler::new(factor);
+                let valve_oversampler = Oversampler::new(valve_factor);
                 let latency = valve_oversampler.latency() + oversampler.latency() + flutter_delay;
                 Track {
                     oversampler,
@@ -507,8 +512,6 @@ impl Machine {
             })
             .collect();
         let latency = tracks[0].valve_oversampler.latency() + tracks[0].oversampler.latency() + flutter_delay;
-        // Worked out once, here and not while the audio runs.
-        valve::makeup_db(0.0);
         let mut machine = Machine {
             sample_rate,
             tracks,
@@ -529,7 +532,8 @@ impl Machine {
             glue: Glue::new(sample_rate),
             detector: Coeffs::highpass(sample_rate, GLUE_LISTENS_ABOVE_HZ, 0.707),
             reduction: 0.0,
-            sidechain: Sidechain::new(sample_rate * factor as f64),
+            circuit: Circuit::new(sample_rate * valve_factor as f64),
+            sidechain: Sidechain::new(sample_rate * valve_factor as f64),
             valve_share: 0.0,
             valve_running: false,
         };
@@ -637,7 +641,6 @@ impl Machine {
         let follow_step = 1.0 / (DRY_FOLLOW_SECONDS * self.sample_rate);
         let valve_step = 1.0 / (LIMITER_SWITCH_SECONDS * self.sample_rate);
         let to_volts = ZERO_VU_VOLTS / ZERO_VU;
-        let valve_ohms = self.sidechain.output_ohms();
         let factor = self.tracks[0].valve_oversampler.factor();
         let wait = self.tracks[0].valve_oversampler.latency() as f64;
         let mut shares = [0.0; BLOCK];
@@ -715,15 +718,17 @@ impl Machine {
                         let control = self.sidechain.control();
                         let mut loudest = 0.0f64;
                         for track in &mut self.tracks[..used] {
-                            let output = track.valve.process(track.phases[phase], control, valve_ohms);
-                            track.phases[phase] = output;
-                            loudest = loudest.max(output.abs());
+                            track.phases[phase] = track.valve.process(&self.circuit, track.phases[phase], control);
+                            loudest = loudest.max(track.valve.heard().abs());
                         }
-                        self.sidechain.step(loudest, voicing.glue, network);
+                        // The threshold control follows the square root of the knob: turned straight,
+                        // its lower half would do next to nothing.
+                        self.sidechain.step(loudest, voicing.glue.sqrt(), network);
                     }
-                    let back = db_to_gain(valve::makeup_db(voicing.glue)) / to_volts;
+                    // No gain is made up: under its threshold the limiter has a gain of one, as the
+                    // original has, and the output control does the rest.
                     for track in &mut self.tracks[..used] {
-                        track.limited[n] = track.valve_oversampler.down(&track.phases) * back;
+                        track.limited[n] = track.valve_oversampler.down(&track.phases) / to_volts;
                     }
                 } else {
                     self.valve_running = false;
@@ -1138,22 +1143,18 @@ mod tests {
         for sample_rate in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
             let none = Settings { glue: 0.0, ..plain() };
             for position in [0, 3, 5] {
-                // 20 dB under 0 VU: nothing but the make-up gain.
+                // 20 dB under 0 VU: nothing changes.
                 let quiet = gain_db(&valves(0.6, position), sample_rate, 1_000.0, 0.1 * ZERO_VU)
                     - gain_db(&none, sample_rate, 1_000.0, 0.1 * ZERO_VU);
-                assert!(
-                    (quiet - valve::makeup_db(0.6)).abs() < 0.3,
-                    "{sample_rate} Hz {position}: {quiet} dB"
-                );
+                assert!(quiet.abs() < 0.3, "{sample_rate} Hz {position}: {quiet} dB");
                 // 8 dB over: held down, and all the more as the threshold is turned up.
                 let loud = |glue: f64| {
                     gain_db(&valves(glue, position), sample_rate, 1_000.0, 2.5 * ZERO_VU)
                         - gain_db(&none, sample_rate, 1_000.0, 2.5 * ZERO_VU)
-                        - valve::makeup_db(glue)
                 };
                 let (some, more, most) = (loud(0.3), loud(0.6), loud(1.0));
                 assert!(
-                    some < -0.5 && more < some - 2.0 && most < more - 1.5,
+                    some < -0.5 && more < some - 1.2 && most < more - 1.2,
                     "{sample_rate} Hz: {some} {more} {most}"
                 );
                 assert!(most > -14.0, "{sample_rate} Hz: {most}");
@@ -1192,7 +1193,13 @@ mod tests {
             let (soft, latency) = peak_at(&Settings { glue: 0.5, ..plain() });
             let (valve, same) = peak_at(&valves(0.5, 0));
             assert_eq!(latency, same);
-            assert_eq!(soft, valve, "{sample_rate} Hz");
+            // The input transformer of the valve limiter is a filter with its corner at 21 kHz,
+            // late by ten microseconds as any such filter: the click may fall that much later.
+            let late = (15e-6 * sample_rate).ceil() as usize;
+            assert!(
+                (soft..=soft + late).contains(&valve),
+                "{sample_rate} Hz: {soft} {valve}"
+            );
             assert!(
                 (soft as i64 - 100 - latency as i64).abs() <= 2,
                 "{sample_rate} Hz: {soft} for {latency}"

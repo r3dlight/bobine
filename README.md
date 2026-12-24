@@ -36,11 +36,12 @@ Bobine is new. What has been verified so far:
     processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
     test against the untouched track does not cancel any more (it still does at 0 %).
 - **The valve limiter is the latest addition, and has never been listened to.** It was checked by
-  computation only: its static curves are within 1.5 dB (root mean square, 2.4 dB at worst) of those
-  of the Fairchild 670 instruction manual, read by eye off a figure; its release times are those of
-  the circuit. It was
-  compared neither with a real unit nor with another plugin. To make room for it, the latency went
-  from 144 to 192 samples at 48 kHz, whichever limiter is chosen.
+  computation only: its band and its distortion are within the figures of the Fairchild 670
+  instruction manual, its static curves are within 1.2 dB (root mean square) of those of that
+  manual, and its release times are those of the circuit. It was not compared with a real unit.
+  It was measured beside a commercial emulation of the same unit, with the same signals: the two
+  limiting curves at the highest threshold are within 0.5 dB of each other. To make room for it,
+  the latency went from 144 to 192 samples at 48 kHz, whichever limiter is chosen.
 
 ## What it does
 
@@ -83,41 +84,79 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 ### The valve limiter
 
 Positions 1 to 6 of **Limiter** follow the circuit of the Fairchild 670 as P. Raffensperger
-describes it in "Toward a Wave Digital Filter Model of the Fairchild 670 Limiter" (DAFx-12, 2012).
-The code was written for Bobine from the equations and component values of that paper; nothing is
-taken from another plugin.
+describes it in "Toward a Wave Digital Filter Model of the Fairchild 670 Limiter" (DAFx-12, 2012):
+the valve, the transformers (turns, resistances, inductances, capacitances), the control amplifier
+and the six time-constant networks come from that paper. The turns ratios agree with those of the
+replacement transformers sold for the unit (1+1:9+9 in, 9+9:1+1 out, 1:17+17 to the control
+amplifier). The code was written for Bobine; nothing is taken from another plugin.
 
-- **The valves.** The signal goes through two symmetrical halves of variable-mu triodes (6386),
-  whose gain falls as their grid is biased more negative. The plate current follows the formula the
-  paper fits to the data sheet of the valve. The two halves cancel the even harmonics; the third
-  harmonic rises with the level and with the reduction: 0.08 % at 0 VU with no limiting, 0.4 % at
-  +10 VU, 1 % at +10 VU held 11 dB lower. This stage runs at 176.4 kHz or more, like the tape.
-- **The control amplifier** listens to the *output* of the valves (the loudest channel, and holds
-  both alike): a stage that ignores what is under its threshold, a gain, a rectifier that charges a
-  capacitor through a small resistance (the attack, 0.2 to 0.4 ms), which empties into a large one
-  (the release). There is no fixed ratio: the curve bends more and more, from a light compression
-  to true limiting.
+- **The input transformer** steps the line up to the grids. Its leakage inductance and the
+  capacitance of its secondary set the top of the band, its magnetising inductance the bottom.
+- **The valves.** Two symmetrical halves of variable-mu triodes (6386), whose gain falls as their
+  grid is biased more negative. The plate current follows the formula the paper fits to the data
+  sheet of the valve.
+- **The output transformer** reflects the 600 Ω line onto the plates. The plate voltages therefore
+  swing with the signal, against the current: this local feedback sets the gain of the stage and
+  most of its distortion. It is solved at every sample together with the valves (Newton's method),
+  at 176.4 kHz or more. Its magnetising inductance shunts the lows, the more so as the valves are
+  held back (their plate resistance rises): under deep limiting, the bottom lightens by half a
+  decibel at 20 Hz. Its core bends a little under the flux of loud lows.
+- **The control amplifier** listens to the *output* through its own transformer (the loudest
+  channel, and holds both alike): a stage that ignores what is under its threshold, a gain, a
+  rectifier that charges a capacitor through a small resistance (the attack, 0.2 to 0.4 ms), which
+  empties into a large one (the release). There is no fixed ratio: the curve bends more and more,
+  up to true limiting.
 - **The six positions** are the six networks of the paper. The release times published for the
   original unit: 0.3 s, 0.8 s, 2 s, 5 s; on 5, 2 s after a peak and up to 10 s if the level stays
   high; on 6, 0.3 s after a peak and up to 25 s. Measured on the model, to come back two thirds of
-  the way: 0.14 s, 0.4 s, 1.2 s, 2.3 s; on 5, from 0.6 s (after 50 ms of signal) to 3.6 s (after
-  10 s); on 6, from 0.13 s to 9 s.
-- **Glue is its threshold.** Reduction measured on a steady sine at 1 kHz:
+  the way: 0.13 s, 0.36 s, 1.05 s, 2.1 s; on 5, from 0.5 s (after 50 ms of signal) to 3.1 s (after
+  10 s); on 6, from 0.11 s to 7.9 s.
 
-  | Glue | 0 VU | +6 VU | +12 VU | Gain made up |
-  |---|---|---|---|---|
-  | 25 % | 0.2 dB | 1.2 dB | 4.4 dB | 0.6 dB |
-  | 50 % | 1.2 dB | 4.1 dB | 9.0 dB | 2.0 dB |
-  | 75 % | 2.6 dB | 6.5 dB | 11.2 dB | 3.2 dB |
-  | 100 % | 4.0 dB | 8.4 dB | 12.0 dB | 4.2 dB |
+What this gives, measured on the model alone:
 
-Not modelled: the transformers, hence the load they put on the plates of the valves (held here at
-the supply voltage, whereas in the circuit they swing with the signal, which changes the gain and
-the shape of the distortion), the power supply, the mismatch between the two halves (hence no
-even harmonics), the lateral/vertical mode, and the inner threshold trimmer, set once and for all.
-The gain of the control amplifier is four times that of the paper, to land on the curves of the
-manual. Unlike the soft glue, this limiter hears the whole spectrum: a kick drum pulls the whole mix
-down, as on the original. At 0 %, the valves are out of the circuit.
+| | Model | Manual of the unit |
+|---|---|---|
+| Band | −0.2 dB at 40 Hz, −0.3 dB at 15 kHz (−0.6 dB at 20 Hz, −1.7 dB at 20 kHz) | 40 Hz to 15 kHz within ±1 dB |
+| Third harmonic at 1 kHz, no limiting | 0.02 % at 0 VU, 0.5 % at +18 dBm | less than 1 % up to +18 dBm |
+| Third harmonic at 30 Hz, no limiting | 0.03 % at 0 VU, 0.8 % at +18 dBm | |
+| Third harmonic at 1 kHz, held 9 dB down | 0.3 % | |
+| Even harmonics | none | |
+| Limiting curves | within 1.2 dB (root mean square, 3.0 dB at worst) of the three curves of the manual, read by eye off a figure of the paper | |
+
+**Glue is its threshold.** Under the threshold the limiter has a gain of one: no gain is made up,
+**Output** does that. Reduction measured on a steady sine at 1 kHz:
+
+| Glue | 0 VU | +4 VU | +8 VU | +12 VU |
+|---|---|---|---|---|
+| 25 % | 0.0 dB | 0.2 dB | 1.5 dB | 4.3 dB |
+| 50 % | 0.1 dB | 1.0 dB | 3.5 dB | 6.7 dB |
+| 75 % | 0.3 dB | 2.0 dB | 4.9 dB | 8.0 dB |
+| 100 % | 0.7 dB | 2.8 dB | 5.9 dB | 8.8 dB |
+
+At 100 %, the limiting sets in a decibel under 0 VU and holds the output around +3 VU.
+
+Three things do not come from the circuit and are choices of mine:
+
+- the gain of the control amplifier, eight times that of the paper, which brings the curves of the
+  manual as close as they come;
+- the position of the inner threshold trimmer ("DC threshold"), which the manual leaves to whoever
+  lines the unit up; the knob also follows the square root of Glue, without which its lower half
+  would do next to nothing;
+- the flux at which the core of the output transformer bends, chosen for the order of magnitude
+  of a good line transformer (a few tenths of a percent at 30 Hz at a high level), for want of a
+  measurement on the original.
+
+Not modelled: the capacitor between the cathodes, taken as a perfect bypass (with the values of
+the paper the lows would fall by 3 dB at 40 Hz, where the manual gives 1 dB); the hysteresis of
+the cores; the power supply; the mismatch between the two halves, hence any even harmonic; the
+lateral/vertical mode. Unlike the soft glue, this limiter hears the whole spectrum: a kick drum
+pulls the whole mix down, as on the original. At 0 %, the valves and their transformers are out of
+the circuit.
+
+**The tape stays behind it.** The valve limiter alone is clean (0.02 % at 0 VU); the tape that
+follows is not (0.8 % at 0 VU, plus its head bump, Warmth, the wow and the hiss). To hear mostly
+the limiter, set Warmth, Lows, Wow and Hiss to 0 %, the tape to Modern at 30 ips, and keep the
+needles under 0 VU.
 
 ## Controls
 
@@ -128,7 +167,7 @@ down, as on the original. At 0 %, the valves are out of the circuit.
 | **Speed** | 7.5 ips: bump at 28 Hz, soft highs (−4 dB at 15 kHz), more hiss and wow. 15 ips: bump at 55 Hz, highs almost flat. 30 ips: bump at 110 Hz, open highs, lighter deep lows (−4 dB at 30 Hz). |
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
 | **Limiter** | What holds the level when Glue is turned up. Soft: the light compression described above. 1 to 6: the valve limiter, on one of the six positions of its release time switch, recalled beside the title. It can be switched while playing. |
-| **Glue** | With the soft limiter: compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). With the valve limiter: its threshold, with half of what a passage at +6 VU loses made up (4 dB at 100 %). It sets in a few decibels above 0 VU, so it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
+| **Glue** | With the soft limiter: compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). With the valve limiter: its threshold, with no gain made up. Either way it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
 | **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
@@ -168,9 +207,9 @@ shows "Custom" as soon as another control does.
 | Parallel saturation | 15 | Vintage | +14 VU | 70 % | 50 % | 50 % | 0 % | 10 % | 0 % | 40 % |
 | Lo-fi, 7.5 ips | 7.5 | Vintage | +8 VU | 40 % | 60 % | 70 % | −40 % | 60 % | 45 % | 100 % |
 | Worn tape | 7.5 | Vintage | +4 VU | 30 % | 50 % | 50 % | −60 % | 85 % | 30 % | 100 % |
-| Valves: vocal | 15 | Classic | +4 VU | 50 %, valves 2 | 50 % | 30 % | −10 % | 8 % | 0 % | 100 % |
-| Valves: squashed drums | 30 | Classic | +8 VU | 80 %, valves 1 | 30 % | 50 % | 0 % | 5 % | 0 % | 100 % |
-| Valves: master | 15 | Classic | +2 VU | 35 %, valves 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
+| Valves: vocal | 15 | Classic | +4 VU | 75 %, valves 2 | 50 % | 30 % | −10 % | 8 % | 0 % | 100 % |
+| Valves: squashed drums | 30 | Classic | +8 VU | 100 %, valves 1 | 30 % | 50 % | 0 % | 5 % | 0 % | 100 % |
+| Valves: master | 15 | Classic | +2 VU | 60 %, valves 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
 
 The presets are in `src/presets.rs` and their names in `src/i18n.rs`. Like the rest of the voicing,
 they were set from figures and have not been tuned by ear yet.
@@ -181,8 +220,9 @@ they were set from figures and have not been tuned by ear yet.
   compensates, and which does not change with the controls. It is not meant for monitoring while recording.
 - **Sample rate.** The tape and the valve limiter run four times faster than the host up to 48 kHz,
   twice up to 96 kHz, and at the host rate above.
-- **Processor use.** The valve limiter roughly doubles that of the plugin (from 3.5 % to 8 % of a
-  core in stereo at 48 kHz on the development machine).
+- **Processor use.** The valve limiter triples that of the plugin (from 3.5 % to 10.5 % of a core
+  in stereo at 48 kHz on the development machine): its valves and its output transformer are
+  solved together at every oversampled sample.
 - **No model of a particular tape machine.** Bobine reproduces what tape machines have in common,
   with orders of magnitude taken from studio recorders. It does not claim to match any of them. The
   valve limiter follows one particular circuit, but was compared with no unit: it is not a
