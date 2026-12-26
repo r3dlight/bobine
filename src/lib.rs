@@ -134,7 +134,9 @@ impl From<Formula> for FormulaParam {
 
 #[derive(Params)]
 pub struct BobineParams {
-    #[persist = "editor-state"]
+    // Not the key of the versions with a narrower window: a project saved with one of them
+    // would bring its size back and cut the right of this one.
+    #[persist = "editor-state-996"]
     editor_state: Arc<EguiState>,
     /// Interface language (`fr`, `en`); empty until the user chooses, in which case the system
     /// language is followed.

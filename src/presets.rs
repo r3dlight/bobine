@@ -174,6 +174,36 @@ mod tests {
     }
 
     #[test]
+    fn the_iron_counts_with_the_valves_and_not_with_the_soft_glue() {
+        let soft = Settings {
+            iron: 4.0,
+            ..Settings::default()
+        };
+        assert_eq!(current(&soft), Some(0));
+        let valves = PRESETS
+            .iter()
+            .position(|preset| preset.limiter != Limiter::Soft)
+            .unwrap();
+        let preset = PRESETS[valves];
+        let mut settings = Settings {
+            speed: preset.speed,
+            formula: preset.formula,
+            bump: preset.lows as f64,
+            highs: preset.highs as f64,
+            flutter: preset.flutter as f64,
+            hiss: preset.hiss as f64,
+            mix: preset.mix as f64,
+            warmth: preset.warmth as f64,
+            glue: preset.glue as f64,
+            limiter: preset.limiter,
+            ..Settings::default()
+        };
+        assert_eq!(current(&settings), Some(valves));
+        settings.iron = 2.0;
+        assert_eq!(current(&settings), None);
+    }
+
+    #[test]
     fn a_setting_of_ones_own_is_no_preset() {
         let settings = Settings {
             bump: 0.47,

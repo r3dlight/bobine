@@ -183,40 +183,44 @@ impl Iron {
     /// With the flux at `flux`, coming from the state of `core`: the magnetising current, how
     /// much it grows per weber, and the current of the hysteresis to keep if the step is taken.
     ///
-    /// `pushed` is how many times smaller the core is taken to be than the real one: it meets
-    /// the same flux with that many times less iron, so it saturates that much sooner and its
-    /// loop weighs that much more, while a small signal finds the same inductance. 1 is the real
-    /// core, 0 an inductance and nothing else.
+    /// `pushed` is how hard the iron is pushed. Above 1, the core is taken to be that many times
+    /// smaller than the real one: it meets the same flux with that much less iron, so it
+    /// saturates that much sooner and its loop weighs that much more, while a small signal finds
+    /// the same inductance. Below 1, that share of the real core is mixed with an inductance and
+    /// nothing else, which is all that is left at 0.
     #[inline]
     fn at(&self, core: &Core, flux: f64, pushed: f64) -> (f64, f64, f64) {
-        if pushed < 0.01 {
-            return (flux * self.small, self.small, core.lag);
-        }
-        let (flux, held) = (flux * pushed, core.flux * pushed);
-        let (current, slope, lag) = self.of(held, core.lag, flux);
-        (current / pushed, slope, lag)
+        let smaller = pushed.max(1.0);
+        let scaled = flux * smaller;
+        let bent = (scaled / self.knee).powi(4);
+        let (lag, turning) = self.turn(core, flux, pushed);
+        let current = (scaled * self.per_weber * (1.0 + bent) + lag) / smaller;
+        let slope = self.per_weber * (1.0 + 5.0 * bent) + turning;
+        let share = pushed.min(1.0);
+        (
+            share * current + (1.0 - share) * flux * self.small,
+            share * slope + (1.0 - share) * self.small,
+            lag,
+        )
     }
 
-    /// The same for the real core, from the flux and the hysteresis it was left with.
+    /// The current of the hysteresis once the flux is at `flux`, in the amperes of the core as
+    /// `pushed` takes it, and how much it grows per weber.
     #[inline]
-    fn of(&self, held: f64, lagging: f64, flux: f64) -> (f64, f64, f64) {
-        let core = Core {
-            flux: held,
-            lag: lagging,
+    fn turn(&self, core: &Core, flux: f64, pushed: f64) -> (f64, f64) {
+        let moved = (flux - core.flux) * pushed.max(1.0);
+        let (towards, sign) = if moved >= 0.0 {
+            (self.coercive, 1.0)
+        } else {
+            (-self.coercive, -1.0)
         };
-        let bent = (flux / self.knee).powi(4);
-        let moved = flux - core.flux;
-        let towards = if moved >= 0.0 { self.coercive } else { -self.coercive };
         // exp(-x) for the way left, by a quotient that is cheaper, never negative and falls
         // like it.
         let way = moved.abs() / self.reach;
         let left = 1.0 / (1.0 + way + 0.5 * way * way);
-        let lag = towards + (core.lag - towards) * left;
-        let turning = (towards - core.lag) * moved.signum() * (1.0 + way) * left * left / self.reach;
         (
-            flux * self.per_weber * (1.0 + bent) + lag,
-            self.per_weber * (1.0 + 5.0 * bent) + turning,
-            lag,
+            towards + (core.lag - towards) * left,
+            (towards - core.lag) * sign * (1.0 + way) * left * left / self.reach,
         )
     }
 }
@@ -501,21 +505,24 @@ impl Stage {
         let half_step = 0.5 * circuit.step;
         let fed = circuit.input_seen / circuit.input_series;
         let mut across = self.input_volts;
-        let mut state = (0.0, self.input_core.lag);
         for _ in 0..PASSES {
             let flux = self.input_core.flux + half_step * (across + self.input_volts);
-            let (current, slope, lag) = input::IRON.at(&self.input_core, flux, circuit.iron);
+            let (current, slope, _) = input::IRON.at(&self.input_core, flux, circuit.iron);
             let excess = across - fed * line + circuit.input_seen * current;
             across -= excess / (1.0 + circuit.input_seen * slope * half_step);
-            state = (current, lag);
         }
-        if !across.is_finite() {
-            (across, self.input_core, state) = (0.0, Core::default(), (0.0, 0.0));
+        if across.is_finite() {
+            // The hysteresis is left where the voltage found puts it.
+            let flux = self.input_core.flux + half_step * (across + self.input_volts);
+            let (lag, _) = input::IRON.turn(&self.input_core, flux, circuit.iron);
+            self.input_core = Core { flux, lag };
+        } else {
+            (across, self.input_core) = (0.0, Core::default());
         }
-        self.input_core.flux += half_step * (across + self.input_volts);
-        self.input_core.lag = state.1;
         self.input_volts = across;
-        let swing = circuit.drive * (line - circuit.input_series * state.0);
+        // What is across the core is what the line gives, less what the magnetising current
+        // loses in the resistance it comes through.
+        let swing = circuit.drive * across / fed;
         let grid = BIAS_VOLTS + control - self.cathode;
         let plate = PLATE_VOLTS - self.cathode;
         // The voltage across the half primary is the one at which the difference between the
@@ -525,23 +532,23 @@ impl Stage {
         let (pushing, pulling) = (Grid::at(grid + swing), Grid::at(grid - swing));
         let mut primary = self.primary;
         let mut sum = 0.0;
-        let mut kept = self.core.lag;
         for _ in 0..PASSES {
             let (push, push_slope) = pushing.current(plate - primary);
             let (pull, pull_slope) = pulling.current(plate + primary);
             let flux = self.core.flux + half_step * (primary + self.primary);
-            let (magnetising, magnetising_slope, lag) = output::IRON.at(&self.core, flux, circuit.iron);
+            let (magnetising, magnetising_slope, _) = output::IRON.at(&self.core, flux, circuit.iron);
             let excess = TRIODES * (push - pull) - circuit.load * primary - magnetising;
             let slope = -TRIODES * (push_slope + pull_slope) - circuit.load - half_step * magnetising_slope;
             primary -= excess / slope;
             sum = TRIODES * (push + pull);
-            kept = lag;
         }
-        if !primary.is_finite() {
-            (primary, self.core, kept) = (0.0, Core::default(), 0.0);
+        if primary.is_finite() {
+            let flux = self.core.flux + half_step * (primary + self.primary);
+            let (lag, _) = output::IRON.turn(&self.core, flux, circuit.iron);
+            self.core = Core { flux, lag };
+        } else {
+            (primary, self.core) = (0.0, Core::default());
         }
-        self.core.flux += half_step * (primary + self.primary);
-        self.core.lag = kept;
         self.primary = primary;
         // The capacitor between the cathodes takes the signal off them: they follow the mean
         // current of the two halves. The voltage of the sample before is used, as in the paper,
@@ -860,16 +867,16 @@ mod tests {
     fn a_core_draws_a_loop_and_loses_energy_in_it() {
         for iron in [input::IRON, output::IRON] {
             let traced = loop_of(&iron, 2.0 * iron.knee, 3);
-            // Where the flux of a wide loop crosses zero the current is the coercive one, on the side the flux
-            // is going to.
+            // Where the flux of a wide loop crosses zero the current is the coercive one, on the
+            // side the flux is going to.
             let rising = traced
                 .windows(2)
                 .find(|pair| pair[0].0 < 0.0 && pair[1].0 >= 0.0)
                 .unwrap()[1]
                 .1;
             assert!((rising / iron.coercive - 1.0).abs() < 0.1, "{rising} {}", iron.coercive);
-            // The next turn follows the same loop, and going round it costs energy: the integral of the
-            // current over the flux.
+            // The next turn follows the same loop, and going round it costs energy: the integral
+            // of the current over the flux.
             let again = loop_of(&iron, 2.0 * iron.knee, 4);
             assert!(traced
                 .iter()
@@ -931,6 +938,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn turning_the_iron_down_on_a_magnetised_core_does_not_jolt_the_output() {
+        // A loud low note leaves the hysteresis at its coercive current; the control then goes
+        // from eight to nothing, as fast as the machine lets it, with the note still playing.
+        let mut bench = Bench::new();
+        let mut loudest = 0.0f64;
+        let count = (2.0 * RATE) as usize;
+        for n in 0..count {
+            let time = n as f64 / RATE;
+            let pushed = (8.0 * (1.0 - (time - 1.0) / 0.02)).clamp(0.0, 8.0);
+            bench.circuit.set_iron(pushed);
+            let line = volts_peak(10.0) * (TAU * 40.0 * time).sin();
+            let y = bench.stage.process(&bench.circuit, line, 0.0);
+            if time > 0.5 {
+                loudest = loudest.max(y.abs());
+            }
+        }
+        // Nothing sticks out of the note: it is never more than a decibel above itself.
+        assert!(loudest < 1.12 * volts_peak(10.0), "{loudest}");
+        // With no iron left, the stage is the clean one, whatever the cores remember.
+        let mut clean = Bench::new();
+        clean.circuit.set_iron(0.0);
+        let (mut difference, mut power) = (0.0, 0.0);
+        for n in 0..(0.5 * RATE) as usize {
+            let line = volts_peak(10.0) * (TAU * 40.0 * (2.0 + n as f64 / RATE)).sin();
+            let (one, other) = (
+                bench.stage.process(&bench.circuit, line, 0.0),
+                clean.stage.process(&clean.circuit, line, 0.0),
+            );
+            if n as f64 > 0.3 * RATE {
+                difference += (one - other) * (one - other);
+                power += other * other;
+            }
+        }
+        assert!(difference < 1e-6 * power, "{}", difference / power);
     }
 
     #[test]

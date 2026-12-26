@@ -183,7 +183,7 @@ needles under 0 VU.
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
 | **Limiter** | What holds the level when Glue is turned up. Soft: the light compression described above. 1 to 6: the valve limiter, on one of the six positions of its release time switch, recalled beside the title. It can be switched while playing. |
 | **Glue** | With the soft limiter: compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). With the valve limiter: its threshold, with no gain made up. Either way it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
-| **Iron** | The iron of the transformers of the valve limiter. ×1 (the mark): the real cores. Above, cores that many times smaller, up to ×8: they saturate sooner and their hysteresis weighs more, so the bottom thickens, then gets dirty. ×0: no iron at all. It only acts under about 100 Hz, and the tape behind distorts as much on its own: on a mix with bass and kick drum, ×1 moves the sound by less than a hundredth (42 dB under it), ×8 by about four hundredths (28 dB under). Does nothing with the limiter on Soft. |
+| **Iron** | The iron of the transformers of the valve limiter. ×1 (the mark): the real cores. Above, cores that many times smaller, up to ×8: they saturate sooner and their hysteresis weighs more, so the bottom thickens, then gets dirty. Below, less and less of them, down to ×0: no iron at all. It only acts under about 100 Hz, and the tape behind distorts as much on its own: on a mix with bass and kick drum, ×1 moves the sound by less than a hundredth (42 dB under it), ×8 by about four hundredths (28 dB under). Does nothing with the limiter on Soft. |
 | **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
@@ -236,7 +236,7 @@ they were set from figures and have not been tuned by ear yet.
   compensates, and which does not change with the controls. It is not meant for monitoring while recording.
 - **Sample rate.** The tape and the valve limiter run four times faster than the host up to 48 kHz,
   twice up to 96 kHz, and at the host rate above.
-- **Processor use.** The valve limiter triples that of the plugin (from 4 % to 12.5 % of a core
+- **Processor use.** The valve limiter triples that of the plugin (from 4 % to 13.5 % of a core
   in stereo at 48 kHz on the development machine): its valves and the cores of its transformers
   are solved at every oversampled sample.
 - **No model of a particular tape machine.** Bobine reproduces what tape machines have in common,

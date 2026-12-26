@@ -193,7 +193,7 @@ Moderne à 30 ips, et gardez les aiguilles sous 0 VU.
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
 | **Limiteur** | Ce qui tient le niveau quand on monte Colle. Doux : la compression légère décrite plus haut. 1 à 6 : le limiteur à lampes, sur l'une des six positions de son sélecteur de temps de retour, rappelé à côté du titre. On peut passer de l'un à l'autre pendant la lecture. |
 | **Colle** | Avec le limiteur doux : compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Avec le limiteur à lampes : son seuil, sans compensation du gain. Dans les deux cas elle agit davantage quand Entrée monte. La barre sous le bouton indique la réduction (pleine à 12 dB) et garde un instant la plus forte, avec son chiffre. |
-| **Fer** | Le fer des transformateurs du limiteur à lampes. ×1 (le repère) : les vrais noyaux. Au-delà, des noyaux d'autant de fois plus petits, jusqu'à ×8 : ils saturent plus tôt et leur hystérésis pèse plus, si bien que le bas grossit, puis se salit. ×0 : plus de fer du tout. Il n'agit que sous 100 Hz environ, et la bande, derrière, distord autant de son côté : sur un mix avec basse et grosse caisse, ×1 déplace le son de moins d'un centième (42 dB dessous), ×8 d'environ quatre centièmes (28 dB dessous). Sans effet avec le limiteur sur Doux. |
+| **Fer** | Le fer des transformateurs du limiteur à lampes. ×1 (le repère) : les vrais noyaux. Au-delà, des noyaux d'autant de fois plus petits, jusqu'à ×8 : ils saturent plus tôt et leur hystérésis pèse plus, si bien que le bas grossit, puis se salit. En dessous, de moins en moins, jusqu'à ×0 : plus de fer du tout. Il n'agit que sous 100 Hz environ, et la bande, derrière, distord autant de son côté : sur un mix avec basse et grosse caisse, ×1 déplace le son de moins d'un centième (42 dB dessous), ×8 d'environ quatre centièmes (28 dB dessous). Sans effet avec le limiteur sur Doux. |
 | **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
@@ -248,7 +248,7 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
   compense, et qui ne change pas avec les réglages. Il n'est pas fait pour l'écoute en direct pendant une prise.
 - **Fréquence d'échantillonnage.** La bande et le limiteur à lampes tournent quatre fois plus vite
   que l'hôte jusqu'à 48 kHz, deux fois jusqu'à 96 kHz, et à la fréquence de l'hôte au-delà.
-- **Charge processeur.** Le limiteur à lampes triple celle du plugin (de 4 % à 12,5 % d'un cœur
+- **Charge processeur.** Le limiteur à lampes triple celle du plugin (de 4 % à 13,5 % d'un cœur
   en stéréo à 48 kHz sur la machine de développement) : ses lampes et les noyaux de ses
   transformateurs sont résolus à chaque échantillon suréchantillonné.
 - **Aucune machine à bande précise n'est modélisée.** Bobine reproduit ce que les machines à bande

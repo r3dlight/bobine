@@ -1215,7 +1215,14 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     }
     knob(ui, setter, &params.glue, pos2(x(1), y), text.glue, text.glue_tip, false);
     reduction_meter(ui, state, pos2(x(1), y + 75.0));
-    knob(ui, setter, &params.iron, pos2(x(2), y), text.iron, text.iron_tip, true);
+    // Faded while the valves it belongs to are out of the circuit.
+    let valves = state.demo_valves || params.limiter.value() != LimiterParam::Soft;
+    ui.scope(|ui| {
+        if !valves {
+            ui.multiply_opacity(0.4);
+        }
+        knob(ui, setter, &params.iron, pos2(x(2), y), text.iron, text.iron_tip, true);
+    });
     knob(
         ui,
         setter,
