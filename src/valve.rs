@@ -5,7 +5,8 @@
 //! Digital Filter Model of the Fairchild 670 Limiter", DAFx-12, 2012:
 //!
 //! - the input transformer steps the line up to the grids. Its leakage inductance and the
-//!   capacitance of its secondary set the top of the band, its magnetising inductance the bottom;
+//!   capacitance of its secondary set the top of the band, its magnetising inductance the bottom,
+//!   and its core takes its magnetising current through the resistance of the line;
 //! - the signal goes through a push-pull pair of remote-cutoff triodes (6386), whose gain falls as
 //!   their grids are biased more negative. The plate current follows the formula fitted in the
 //!   paper to the data sheet of the valve;
@@ -13,25 +14,27 @@
 //!   plate voltages swing with the signal, against the plate current: this local feedback sets the
 //!   gain of the stage and most of its distortion, and it is solved at every sample together with
 //!   the valves. The magnetising inductance of the transformer shunts the lows, the more so as
-//!   the valves are biased back and their plate resistance rises; and its core bends a little
-//!   under the flux of loud lows;
+//!   the valves are biased back and their plate resistance rises;
+//! - the cores of both transformers saturate and have hysteresis ([`Iron`]), which colours the
+//!   lows, the more so as they go down;
 //! - the control amplifier listens to the output (a feedback design) through its own transformer:
 //!   a stage that ignores what is under a threshold, a gain, a rectifier that charges a capacitor
 //!   through a small resistance (the attack), which empties through a large one (the release);
 //! - the six positions of the time-constant switch are the six networks of the paper. In the last
 //!   two, more capacitors fill slowly under a sustained level and hold the gain down for seconds.
 //!
-//! Where the figures come from: the valve, the transformers (turns, resistances, inductances,
-//! capacitances) and the control amplifier are those of the paper; the turns agree with the
-//! replacement parts sold for the original (1+1:9+9 in, 9+9:1+1 out, 1:17+17 to the control
-//! amplifier). Three things are not from the circuit and are marked below: the gain of the
-//! control amplifier, the position of its inner trimmer, and the flux at which the core bends.
+//! Where the figures come from: the valve, the transformers (turns, inductances, capacitances)
+//! and the control amplifier are those of the paper; the turns agree with the replacement parts
+//! sold for the original (1+1:9+9 in, 9+9:1+1 out, 1:17+17 to the control amplifier), whose
+//! published figures give the resistance of the windings and the level each core takes. Three
+//! things are not from the circuit and are marked below: the gain of the control amplifier, the
+//! position of its inner trimmer, and what the iron of the cores is like.
 //!
 //! What is not modelled: the capacitor between the cathodes, taken as a perfect bypass (with the
 //! values of the paper the lows would fall by 3 dB at 40 Hz, where the instruction manual gives
-//! 1 dB); the hysteresis of the cores; the power supply; the mismatch between the two halves,
-//! hence any even harmonic; and the lateral/vertical mode. One control voltage serves both
-//! channels: the stereo image does not move.
+//! 1 dB); the top of the band of the output transformer; the power supply; the mismatch between
+//! the two halves, hence any even harmonic; and the lateral/vertical mode. One control voltage
+//! serves both channels: the stereo image does not move.
 //!
 //! Voltages are those of the circuit. A sine at 0 VU is +4 dBm on the line, 1.228 V RMS.
 
@@ -102,14 +105,20 @@ const CATHODE_SETTLING_HZ: f64 = 13_000.0;
 mod input {
     pub const TURNS: f64 = 9.0;
     pub const SOURCE_OHMS: f64 = 600.0;
-    pub const PRIMARY_OHMS: f64 = 10.0;
-    pub const SECONDARY_OHMS: f64 = 50.0;
+    /// Resistance of the two windings together, seen from the primary: the figure of the
+    /// replacement part (the paper has 10 Ω and 50 Ω, 10.6 Ω in all, and notes that its
+    /// transformers lose less than the real ones).
+    pub const WINDING_OHMS: f64 = 65.0;
     pub const PRIMARY_LEAK_HENRYS: f64 = 4e-3;
     pub const SECONDARY_LEAK_HENRYS: f64 = 1e-3;
     pub const WINDING_FARADS: f64 = 210e-12;
     pub const LOAD_OHMS: f64 = 200e3;
     pub const CORE_OHMS: f64 = 10e3;
     pub const MAGNETISING_HENRYS: f64 = 35.7;
+    /// The core. The replacement part takes +24 dBu at 50 Hz: 17.4 V peak on the primary, which
+    /// is this flux. Not from the circuit: the kind of iron, taken as a nickel alloy, as in most
+    /// line input transformers (a narrow loop).
+    pub const IRON: super::Iron = super::Iron::new(MAGNETISING_HENRYS, 0.0553, 0.05, 0.2);
 }
 
 /// The output transformer, seen from one half of its primary (9+9:1+1 turns: 4.5 from a half to
@@ -119,14 +128,81 @@ mod output {
     pub const TURNS: f64 = 4.5;
     pub const LINE_OHMS: f64 = 600.0;
     pub const SIDECHAIN_OHMS: f64 = 1000.0;
-    pub const PRIMARY_OHMS: f64 = 5.0;
-    pub const SECONDARY_OHMS: f64 = 1.0;
+    /// Resistance of the windings: 940 Ω seen from the whole primary for the replacement part,
+    /// a quarter of it seen from a half (the paper has 5 Ω and 1 Ω).
+    pub const WINDING_OHMS: f64 = 235.0;
     pub const CORE_OHMS: f64 = 10e3;
     pub const MAGNETISING_HENRYS: f64 = 35.7;
-    /// Flux (volt-seconds on a half primary) at which the core takes twice the magnetising
-    /// current its inductance calls for. Not from the circuit: set for about 0.3 % of third
-    /// harmonic on 30 Hz at +18 dBm, the order of magnitude of a good line output transformer.
-    pub const BENDING_WEBERS: f64 = 0.8;
+    /// The core. The replacement part gives +30 dBu at 50 Hz: 34.6 V peak on the line, 156 V on
+    /// a half primary, which is this flux; its core is silicon steel (M6), whose loop is wider
+    /// than that of a nickel alloy and whose permeability falls at low levels. Not from the
+    /// circuit: how wide and how much, set from what such steel does.
+    pub const IRON: super::Iron = super::Iron::new(MAGNETISING_HENRYS, 0.496, 0.15, 0.5);
+}
+
+/// The iron of a transformer: what magnetising current a flux calls for.
+///
+/// Two things add up. The first depends on the flux alone: the current of the inductance, which
+/// grows much faster once the core nears saturation. The second is the hysteresis: a current
+/// that goes with the direction in which the flux moves, and turns round over a short stretch of
+/// flux when that direction changes. It is the irreversible part of the model of Jiles and
+/// Atherton (the magnetisation lags behind and catches up at a pace set by the distance left),
+/// written with the flux as what is given, since a winding fed by a voltage sets the flux. It does
+/// not depend on the speed, only on the path: the loop, its smaller loops inside, and a
+/// permeability that falls at low levels all come from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Iron {
+    /// Amperes per weber of the part that depends on the flux alone.
+    per_weber: f64,
+    /// Flux at which the core takes twice the current its inductance calls for.
+    knee: f64,
+    /// The current the hysteresis ends up at, in amperes, on either side.
+    coercive: f64,
+    /// Stretch of flux over which it turns round, in webers.
+    reach: f64,
+}
+
+impl Iron {
+    /// `henrys` is the inductance on a small signal, the one a bridge measures. `coercive` is
+    /// given as a share of the current of that inductance at the knee. `stiff` is the share of
+    /// the small-signal current that the hysteresis takes: loops too small to turn it round see
+    /// it as more inductance to feed, so the larger ones find the core easier, by that share.
+    pub const fn new(henrys: f64, knee: f64, coercive: f64, stiff: f64) -> Self {
+        let coercive = coercive * knee / henrys;
+        Self {
+            per_weber: (1.0 - stiff) / henrys,
+            knee,
+            coercive,
+            reach: coercive * henrys / stiff,
+        }
+    }
+
+    /// With the flux at `flux`, coming from the state of `core`: the magnetising current, how
+    /// much it grows per weber, and the current of the hysteresis to keep if the step is taken.
+    #[inline]
+    fn at(&self, core: &Core, flux: f64) -> (f64, f64, f64) {
+        let bent = (flux / self.knee).powi(4);
+        let moved = flux - core.flux;
+        let towards = if moved >= 0.0 { self.coercive } else { -self.coercive };
+        // exp(-x) for the way left, by a quotient that is cheaper, never negative and falls
+        // like it.
+        let way = moved.abs() / self.reach;
+        let left = 1.0 / (1.0 + way + 0.5 * way * way);
+        let lag = towards + (core.lag - towards) * left;
+        let turning = (towards - core.lag) * moved.signum() * (1.0 + way) * left * left / self.reach;
+        (
+            flux * self.per_weber * (1.0 + bent) + lag,
+            self.per_weber * (1.0 + 5.0 * bent) + turning,
+            lag,
+        )
+    }
+}
+
+/// What a core remembers: its flux, in volt-seconds on the winding, and where its hysteresis is.
+#[derive(Clone, Copy, Debug, Default)]
+struct Core {
+    flux: f64,
+    lag: f64,
 }
 
 /// What the line loads one half of the primary with, in ohms, and the share of the voltage of a
@@ -134,7 +210,7 @@ mod output {
 fn output_load() -> (f64, f64) {
     let line = 1.0 / (1.0 / output::LINE_OHMS + 1.0 / output::SIDECHAIN_OHMS);
     let turns = output::TURNS * output::TURNS;
-    let series = output::PRIMARY_OHMS + turns * (output::SECONDARY_OHMS + line);
+    let series = output::WINDING_OHMS + turns * line;
     (series, turns * line / series / output::TURNS)
 }
 
@@ -278,9 +354,12 @@ pub struct Circuit {
     step: f64,
     /// The top of the band of the input transformer.
     input_top: Coeffs,
-    /// Share of a step in the level that the input transformer, then the one of the control
-    /// amplifier, still passes one sample later.
-    input_bottom: f64,
+    /// What the core of the input transformer sees, in ohms, and the resistance it is fed
+    /// through.
+    input_seen: f64,
+    input_series: f64,
+    /// Share of a step in the level that the transformer of the control amplifier still passes
+    /// one sample later.
     detector_bottom: f64,
     /// Share of the way the cathode voltage moves towards its new value at each sample.
     cathode_settling: f64,
@@ -299,7 +378,7 @@ impl Circuit {
         // The top: the leakage inductances in series, into the capacitance of the secondary and
         // the grid resistors, all brought to the primary. A filter of order two.
         let turns = input::TURNS * input::TURNS;
-        let series = input::SOURCE_OHMS + input::PRIMARY_OHMS + input::SECONDARY_OHMS / turns;
+        let series = input::SOURCE_OHMS + input::WINDING_OHMS;
         let leak = input::PRIMARY_LEAK_HENRYS + input::SECONDARY_LEAK_HENRYS / turns;
         let capacitance = input::WINDING_FARADS * turns;
         let load = input::LOAD_OHMS / turns;
@@ -307,14 +386,14 @@ impl Circuit {
         let damping = series / leak + 1.0 / (load * capacitance);
         // The bottom: the magnetising inductance against everything it sees.
         let seen = 1.0 / (1.0 / series + 1.0 / input::CORE_OHMS + 1.0 / load);
-        let bottom = seen / input::MAGNETISING_HENRYS;
         let (series, to_line) = output_load();
         // Worked out once, here and not while the audio runs.
         gains();
         Self {
             step: 1.0 / sample_rate,
             input_top: Coeffs::lowpass(sample_rate, resonance / TAU, resonance / damping),
-            input_bottom: 1.0 / (1.0 + bottom / sample_rate),
+            input_seen: seen,
+            input_series: series,
             detector_bottom: 1.0 / (1.0 + TAU * DETECTOR_ABOVE_HZ / sample_rate),
             cathode_settling: 1.0 - (-TAU * CATHODE_SETTLING_HZ / sample_rate).exp(),
             drive: 1.0 / stage_gain(0.0),
@@ -345,13 +424,15 @@ impl Bottom {
 #[derive(Clone, Copy, Debug)]
 pub struct Stage {
     input_top: Biquad,
-    input_bottom: Bottom,
+    /// The core of the input transformer, and the voltage across it.
+    input_core: Core,
+    input_volts: f64,
     /// Voltage of the cathodes, which follows the current of the valves.
     cathode: f64,
     /// Voltage across a half primary: one plate goes down by as much as the other goes up.
     primary: f64,
-    /// Flux in the core of the output transformer, in volt-seconds on a half primary.
-    flux: f64,
+    /// The core of the output transformer; its flux is in volt-seconds on a half primary.
+    core: Core,
     detector_bottom: Bottom,
     heard: f64,
 }
@@ -360,10 +441,11 @@ impl Default for Stage {
     fn default() -> Self {
         Self {
             input_top: Biquad::default(),
-            input_bottom: Bottom::default(),
+            input_core: Core::default(),
+            input_volts: 0.0,
             cathode: resting_cathode(0.0),
             primary: 0.0,
-            flux: 0.0,
+            core: Core::default(),
             detector_bottom: Bottom::default(),
             heard: 0.0,
         }
@@ -380,34 +462,54 @@ impl Stage {
     #[inline]
     pub fn process(&mut self, circuit: &Circuit, line: f64, control: f64) -> f64 {
         let line = self.input_top.process(&circuit.input_top, line);
-        let swing = circuit.drive * self.input_bottom.process(circuit.input_bottom, line);
+        // The core of the input transformer takes its magnetising current through the
+        // resistance of the line and of the windings: what is lost there is missing on the grids.
+        // The voltage across the core is the one at which that current is the one its flux calls
+        // for, the flux being what this voltage adds up to.
+        let half_step = 0.5 * circuit.step;
+        let fed = circuit.input_seen / circuit.input_series;
+        let mut across = self.input_volts;
+        let mut state = (0.0, self.input_core.lag);
+        for _ in 0..PASSES {
+            let flux = self.input_core.flux + half_step * (across + self.input_volts);
+            let (current, slope, lag) = input::IRON.at(&self.input_core, flux);
+            let excess = across - fed * line + circuit.input_seen * current;
+            across -= excess / (1.0 + circuit.input_seen * slope * half_step);
+            state = (current, lag);
+        }
+        if !across.is_finite() {
+            (across, self.input_core, state) = (0.0, Core::default(), (0.0, 0.0));
+        }
+        self.input_core.flux += half_step * (across + self.input_volts);
+        self.input_core.lag = state.1;
+        self.input_volts = across;
+        let swing = circuit.drive * (line - circuit.input_series * state.0);
         let grid = BIAS_VOLTS + control - self.cathode;
         let plate = PLATE_VOLTS - self.cathode;
         // The voltage across the half primary is the one at which the difference between the
         // currents of the two halves is what the line, the core and the magnetising inductance
         // take. The plates move with it, so the currents depend on it: Newton's method, from the
         // voltage of the sample before, which is never far.
-        let half_step = 0.5 * circuit.step;
-        let bending = 1.0 / (output::BENDING_WEBERS * output::BENDING_WEBERS);
         let (pushing, pulling) = (Grid::at(grid + swing), Grid::at(grid - swing));
         let mut primary = self.primary;
         let mut sum = 0.0;
+        let mut kept = self.core.lag;
         for _ in 0..PASSES {
             let (push, push_slope) = pushing.current(plate - primary);
             let (pull, pull_slope) = pulling.current(plate + primary);
-            let flux = self.flux + half_step * (primary + self.primary);
-            let bent = flux * flux * bending;
-            let magnetising = flux / output::MAGNETISING_HENRYS * (1.0 + bent);
-            let magnetising_slope = half_step / output::MAGNETISING_HENRYS * (1.0 + 3.0 * bent);
+            let flux = self.core.flux + half_step * (primary + self.primary);
+            let (magnetising, magnetising_slope, lag) = output::IRON.at(&self.core, flux);
             let excess = TRIODES * (push - pull) - circuit.load * primary - magnetising;
-            let slope = -TRIODES * (push_slope + pull_slope) - circuit.load - magnetising_slope;
+            let slope = -TRIODES * (push_slope + pull_slope) - circuit.load - half_step * magnetising_slope;
             primary -= excess / slope;
             sum = TRIODES * (push + pull);
+            kept = lag;
         }
         if !primary.is_finite() {
-            (primary, self.flux) = (0.0, 0.0);
+            (primary, self.core, kept) = (0.0, Core::default(), 0.0);
         }
-        self.flux += half_step * (primary + self.primary);
+        self.core.flux += half_step * (primary + self.primary);
+        self.core.lag = kept;
         self.primary = primary;
         // The capacitor between the cathodes takes the signal off them: they follow the mean
         // current of the two halves. The voltage of the sample before is used, as in the paper,
@@ -639,7 +741,7 @@ mod tests {
         };
         for frequency in [40.0, 100.0, 1_000.0, 5_000.0, 10_000.0, 15_000.0] {
             let gain = gain(frequency);
-            assert!(gain.abs() < 0.5, "{frequency} Hz: {gain} dB");
+            assert!(gain.abs() < 0.8, "{frequency} Hz: {gain} dB");
         }
         let (bottom, lower, top) = (gain(10.0), gain(20.0), gain(20_000.0));
         assert!(
@@ -685,7 +787,9 @@ mod tests {
         let third = |frequency: f64, level: f64, threshold: f64| {
             let mut bench = Bench::new();
             let output = bench.sine(level, frequency, threshold, 1, 2.0);
-            assert!(harmonic_db(&output, frequency, 2.0) < -150.0);
+            // The cores keep a trace of how the tone started, which is all that is left of the
+            // even harmonics.
+            assert!(harmonic_db(&output, frequency, 2.0) < -110.0);
             let third = harmonic_db(&output, frequency, 3.0);
             (third, bench.sidechain.reduction_db())
         };
@@ -695,15 +799,127 @@ mod tests {
         // "Less than 1 % at any level up to +18 dbm output."
         let (loud, _) = third(1_000.0, 18.0, 0.0);
         assert!(loud > clean + 20.0 && loud < -40.0, "{loud}");
-        // The core of the output transformer adds to it at the bottom of the band.
+        // The cores of the transformers add to it at the bottom of the band.
         let (low, _) = third(30.0, 18.0, 0.0);
         assert!(low > loud + 2.0 && low < -36.0, "{low}");
-        let (quiet_low, _) = third(30.0, 4.0, 0.0);
-        assert!(quiet_low < -65.0, "{quiet_low}");
         // Held some 9 dB down, the valves work on the bent part of their curve.
         let (limited, reduction) = third(1_000.0, 16.0, 1.0);
         assert!((-12.0..-6.0).contains(&reduction), "{reduction}");
         assert!(limited > -60.0 && limited < -40.0, "{limited}");
+    }
+
+    /// The current a core takes over the last of `turns` turns of a sine of flux of this size.
+    fn loop_of(iron: &Iron, size: f64, turns: usize) -> Vec<(f64, f64)> {
+        let mut core = Core::default();
+        let steps = 2_000;
+        let mut traced = Vec::new();
+        for n in 0..turns * steps {
+            let flux = size * (TAU * n as f64 / steps as f64).sin();
+            let (current, _, lag) = iron.at(&core, flux);
+            core = Core { flux, lag };
+            if n >= (turns - 1) * steps {
+                traced.push((flux, current));
+            }
+        }
+        traced
+    }
+
+    #[test]
+    fn a_core_draws_a_loop_and_loses_energy_in_it() {
+        for iron in [input::IRON, output::IRON] {
+            let traced = loop_of(&iron, 2.0 * iron.knee, 3);
+            // Where the flux of a wide loop crosses zero the current is the coercive one, on the side the flux
+            // is going to.
+            let rising = traced
+                .windows(2)
+                .find(|pair| pair[0].0 < 0.0 && pair[1].0 >= 0.0)
+                .unwrap()[1]
+                .1;
+            assert!((rising / iron.coercive - 1.0).abs() < 0.1, "{rising} {}", iron.coercive);
+            // The next turn follows the same loop, and going round it costs energy: the integral of the
+            // current over the flux.
+            let again = loop_of(&iron, 2.0 * iron.knee, 4);
+            assert!(traced
+                .iter()
+                .zip(&again)
+                .all(|(one, other)| (one.1 - other.1).abs() < 1e-3 * iron.coercive));
+            let lost: f64 = traced
+                .windows(2)
+                .map(|pair| 0.5 * (pair[0].1 + pair[1].1) * (pair[1].0 - pair[0].0))
+                .sum();
+            assert!(lost > 0.0);
+            // A loop a hundred times smaller is thinner still for its size: it loses less than
+            // a hundredth of a hundredth.
+            let small = loop_of(&iron, 0.02 * iron.knee, 3);
+            let lost_small: f64 = small
+                .windows(2)
+                .map(|pair| 0.5 * (pair[0].1 + pair[1].1) * (pair[1].0 - pair[0].0))
+                .sum();
+            assert!(lost_small > 0.0 && lost_small < lost * 1e-4, "{lost_small} {lost}");
+        }
+    }
+
+    #[test]
+    fn a_core_has_its_published_inductance_on_a_small_signal_and_is_easier_on_a_larger_one() {
+        let henrys = |iron: &Iron, size: f64| {
+            // The part of the current that follows the flux, over a turn.
+            let traced = loop_of(iron, size, 3);
+            let along: f64 = traced.iter().map(|(flux, current)| flux * current).sum();
+            let flux: f64 = traced.iter().map(|(flux, _)| flux * flux).sum();
+            flux / along
+        };
+        for iron in [input::IRON, output::IRON] {
+            let small = henrys(&iron, 1e-4 * iron.knee);
+            assert!((small / 35.7 - 1.0).abs() < 0.01, "{small}");
+            let working = henrys(&iron, 0.5 * iron.knee);
+            assert!(working > 1.05 * small, "{working}");
+            // Past the knee it saturates: the inductance collapses.
+            let saturated = henrys(&iron, 1.5 * iron.knee);
+            assert!(saturated < 0.5 * small, "{saturated}");
+        }
+    }
+
+    #[test]
+    fn the_slope_given_with_the_current_is_the_right_one() {
+        // Newton's method relies on it, in both transformers.
+        for iron in [input::IRON, output::IRON] {
+            for (held, lag) in [(0.0, 0.0), (0.3, 0.5), (-0.8, -1.0), (1.1, 0.2)] {
+                let core = Core {
+                    flux: held * iron.knee,
+                    lag: lag * iron.coercive,
+                };
+                for moved in [-0.4, -0.01, 0.003, 0.2] {
+                    let flux = core.flux + moved * iron.knee;
+                    let step = 1e-7 * iron.knee;
+                    let (_, slope, _) = iron.at(&core, flux);
+                    let measured = (iron.at(&core, flux + step).0 - iron.at(&core, flux - step).0) / (2.0 * step);
+                    assert!((slope / measured - 1.0).abs() < 1e-4, "{slope} {measured}");
+                    assert!(slope > 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_iron_colours_the_lows_and_more_so_as_they_go_down() {
+        let third = |frequency: f64, level: f64| {
+            let mut bench = Bench::new();
+            let output = bench.sine(level, frequency, 0.0, 1, 2.0);
+            harmonic_db(&output, frequency, 3.0)
+        };
+        // At 0 VU: 0.3 % at 30 Hz, a third of it at 50 Hz, and nothing of the iron left at 1 kHz.
+        let (deep, low, middle) = (third(30.0, 4.0), third(50.0, 4.0), third(1_000.0, 4.0));
+        assert!((-54.0..-49.0).contains(&deep), "{deep}");
+        assert!((-63.0..-58.0).contains(&low), "{low}");
+        assert!(middle < low - 10.0, "{middle}");
+        // Down there it is the hysteresis, which follows the level: ten decibels less in, ten
+        // less of the third harmonic against the tone.
+        let quiet = third(30.0, -16.0);
+        assert!((quiet - (deep - 20.0)).abs() < 1.5, "{quiet} {deep}");
+        // And the cores saturate where the replacement parts say they do: a few per cent at
+        // 50 Hz once past +24 dBu on the input.
+        let pushed = third(50.0, 26.0);
+        assert!((-36.0..-28.0).contains(&pushed), "{pushed}");
     }
 
     /// Seconds a burst takes to bring the gain down by two thirds of where it settles, and

@@ -90,14 +90,18 @@ Chiffres pour la bande de référence (« Classique ») à 15 ips avec Chaleur e
 
 Les positions 1 à 6 de **Limiteur** suivent le circuit du Fairchild 670 tel que le décrit
 P. Raffensperger dans « Toward a Wave Digital Filter Model of the Fairchild 670 Limiter »
-(DAFx-12, 2012) : la lampe, les transformateurs (spires, résistances, inductances, capacités), la
-chaîne de commande et les six réseaux de temps viennent de cet article. Les rapports de spires
-concordent avec ceux des transformateurs de remplacement vendus pour l'appareil (1+1:9+9 en
-entrée, 9+9:1+1 en sortie, 1:17+17 vers la commande). Le code est écrit pour Bobine ; rien n'est
+(DAFx-12, 2012) : la lampe, les transformateurs (spires, inductances, capacités), la chaîne de
+commande et les six réseaux de temps viennent de cet article. Les rapports de spires concordent
+avec ceux des transformateurs de remplacement vendus pour l'appareil (1+1:9+9 en entrée, 9+9:1+1
+en sortie, 1:17+17 vers la commande), dont les chiffres publiés donnent la résistance des
+enroulements et le niveau que chaque noyau accepte (+24 dBu à 50 Hz en entrée, +30 dBu en sortie,
+sur de l'acier au silicium). Le code est écrit pour Bobine ; rien n'est
 repris d'un autre plugin.
 
 - **Le transformateur d'entrée** monte la ligne vers les grilles. Son inductance de fuite et la
   capacité de son secondaire fixent le haut de la bande, son inductance magnétisante le bas.
+  Son noyau prend son courant magnétisant à travers les 600 Ω de la ligne : ce que le fer fait à
+  ce courant manque sur les grilles, si bien que plus la note est grave, plus elle est colorée.
 - **Les lampes.** Deux moitiés symétriques de triodes à pente variable (6386), dont le gain baisse
   quand leur grille est polarisée plus négativement. Le courant de plaque suit la formule ajustée
   dans l'article sur la fiche technique de la lampe.
@@ -106,8 +110,18 @@ repris d'un autre plugin.
   l'étage et l'essentiel de sa distorsion. Elle est résolue à chaque échantillon, avec les lampes
   (méthode de Newton), à 176,4 kHz ou plus. Son inductance magnétisante dérive le grave, d'autant
   plus que les lampes sont retenues (leur résistance de plaque monte) : sous une limitation
-  profonde, le bas s'allège d'un demi-décibel à 20 Hz. Son noyau plie un peu sous le flux d'un
-  grave fort.
+  profonde, le bas s'allège d'un demi-décibel à 20 Hz. Son noyau est résolu avec les lampes, dans
+  la même équation.
+- **Le fer des deux transformateurs.** Un noyau fait deux choses au courant qu'il prend. Il
+  sature : passé un certain flux, le courant s'envole. Et il a de l'hystérésis : une part du
+  courant va avec le sens dans lequel le flux bouge, et se retourne sur une courte distance quand
+  ce sens change, ce qui dessine le cycle du fer, avec ses petits cycles à l'intérieur. C'est la
+  part irréversible du modèle de Jiles-Atherton, écrite avec le flux comme donnée. Elle ne dépend
+  pas de la vitesse, donc son effet suit le flux, qui est la tension divisée par la fréquence :
+  0,3 % d'harmonique 3 à 30 Hz et 0,1 % à 50 Hz à 0 VU, rien de mesurable venant du fer à 1 kHz ;
+  dix décibels de moins en entrée, dix de moins par rapport à la note ; 1 % à 30 Hz à +18 dBm, et
+  quelques pour cent à 50 Hz au-delà du niveau pour lequel le noyau d'entrée est donné. Les petits
+  signaux trouvent aussi les noyaux un peu plus raides que les grands, comme avec un vrai acier.
 - **La commande** écoute la *sortie* à travers son propre transformateur (le canal le plus fort,
   et tient les deux pareillement) : un étage qui ignore ce qui est sous son seuil, un gain, un
   redresseur qui charge un condensateur à travers une petite résistance (l'attaque, 0,2 à 0,4 ms),
@@ -149,13 +163,15 @@ Trois choses ne viennent pas du circuit, et sont de mon choix :
 - la position du réglage interne du seuil (« DC threshold »), que la notice laisse à celui qui
   aligne l'appareil ; le bouton suit en outre la racine carrée de Colle, sans quoi sa première
   moitié ne ferait presque rien ;
-- le flux auquel le noyau du transformateur de sortie plie, choisi pour l'ordre de grandeur d'un
-  bon transformateur de ligne (quelques dixièmes de pour cent à 30 Hz à fort niveau), faute de
-  mesure sur l'original.
+- le fer lui-même : la nature de chaque noyau (un alliage au nickel en entrée, au cycle étroit ;
+  de l'acier au silicium en sortie, comme la pièce de remplacement, au cycle plus large), la
+  largeur des cycles et la brusquerie de la saturation. Ils sont réglés d'après ce que font de
+  tels fers, faute de mesure sur l'original ; seul le flux auquel chacun sature vient de chiffres
+  publiés.
 
 Ce qui n'est pas modélisé : le condensateur entre les cathodes, pris comme un découplage parfait
 (avec les valeurs de l'article le grave tomberait de 3 dB à 40 Hz, là où la notice annonce
-1 dB) ; l'hystérésis des noyaux ; l'alimentation ; l'écart entre les deux moitiés, donc tout
+1 dB) ; le haut de la bande du transformateur de sortie ; l'alimentation ; l'écart entre les deux moitiés, donc tout
 harmonique pair ; le mode latéral/vertical. À la différence de la colle douce, ce limiteur écoute
 tout le spectre : une grosse caisse fait baisser tout le mix, comme sur l'original. À 0 %, les
 lampes et leurs transformateurs sont hors circuit.
@@ -229,9 +245,9 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
   compense, et qui ne change pas avec les réglages. Il n'est pas fait pour l'écoute en direct pendant une prise.
 - **Fréquence d'échantillonnage.** La bande et le limiteur à lampes tournent quatre fois plus vite
   que l'hôte jusqu'à 48 kHz, deux fois jusqu'à 96 kHz, et à la fréquence de l'hôte au-delà.
-- **Charge processeur.** Le limiteur à lampes triple celle du plugin (de 3,5 % à 10,5 % d'un cœur
-  en stéréo à 48 kHz sur la machine de développement) : ses lampes et son transformateur de
-  sortie sont résolus ensemble à chaque échantillon suréchantillonné.
+- **Charge processeur.** Le limiteur à lampes triple celle du plugin (de 4 % à 12,5 % d'un cœur
+  en stéréo à 48 kHz sur la machine de développement) : ses lampes et les noyaux de ses
+  transformateurs sont résolus à chaque échantillon suréchantillonné.
 - **Aucune machine à bande précise n'est modélisée.** Bobine reproduit ce que les machines à bande
   ont en commun, avec des ordres de grandeur pris sur des magnétophones de studio. Il ne prétend en
   imiter aucun. Le limiteur à lampes suit un circuit précis, mais n'a été comparé à aucun appareil :

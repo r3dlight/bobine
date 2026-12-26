@@ -85,13 +85,16 @@ Figures for the reference tape ("Classic") at 15 ips with Warmth and Glue at 0 %
 
 Positions 1 to 6 of **Limiter** follow the circuit of the Fairchild 670 as P. Raffensperger
 describes it in "Toward a Wave Digital Filter Model of the Fairchild 670 Limiter" (DAFx-12, 2012):
-the valve, the transformers (turns, resistances, inductances, capacitances), the control amplifier
-and the six time-constant networks come from that paper. The turns ratios agree with those of the
-replacement transformers sold for the unit (1+1:9+9 in, 9+9:1+1 out, 1:17+17 to the control
-amplifier). The code was written for Bobine; nothing is taken from another plugin.
+the valve, the transformers (turns, inductances, capacitances), the control amplifier and the six
+time-constant networks come from that paper. The turns ratios agree with those of the replacement
+transformers sold for the unit (1+1:9+9 in, 9+9:1+1 out, 1:17+17 to the control amplifier), whose
+published figures give the resistance of the windings and the level each core takes (+24 dBu at
+50 Hz in, +30 dBu out, on silicon steel). The code was written for Bobine; nothing is taken from another plugin.
 
 - **The input transformer** steps the line up to the grids. Its leakage inductance and the
   capacitance of its secondary set the top of the band, its magnetising inductance the bottom.
+  Its core takes its magnetising current through the 600 Ω of the line: what the iron does to
+  that current is missing on the grids, so the lower the note, the more it is coloured.
 - **The valves.** Two symmetrical halves of variable-mu triodes (6386), whose gain falls as their
   grid is biased more negative. The plate current follows the formula the paper fits to the data
   sheet of the valve.
@@ -100,7 +103,17 @@ amplifier). The code was written for Bobine; nothing is taken from another plugi
   most of its distortion. It is solved at every sample together with the valves (Newton's method),
   at 176.4 kHz or more. Its magnetising inductance shunts the lows, the more so as the valves are
   held back (their plate resistance rises): under deep limiting, the bottom lightens by half a
-  decibel at 20 Hz. Its core bends a little under the flux of loud lows.
+  decibel at 20 Hz. Its core is solved with the valves, in the same equation.
+- **The iron of both transformers.** A core does two things to the current it takes. It saturates:
+  past a certain flux the current shoots up. And it has hysteresis: part of the current goes with
+  the direction the flux moves in, and turns round over a short stretch when that direction
+  changes, which draws the loop of the iron, with its smaller loops inside. This is the
+  irreversible part of the Jiles-Atherton model, written with the flux as what is given. It does
+  not depend on the speed, so its effect follows the flux, which is the voltage divided by the
+  frequency: a third harmonic of 0.3 % at 30 Hz and 0.1 % at 50 Hz at 0 VU, nothing measurable
+  from the iron at 1 kHz; ten decibels less in, ten less of it against the tone; 1 % at 30 Hz at
+  +18 dBm, and a few percent at 50 Hz past the level the input core is given for. Small signals
+  also find the cores a little stiffer than large ones, as with real steel.
 - **The control amplifier** listens to the *output* through its own transformer (the loudest
   channel, and holds both alike): a stage that ignores what is under its threshold, a gain, a
   rectifier that charges a capacitor through a small resistance (the attack, 0.2 to 0.4 ms), which
@@ -142,13 +155,14 @@ Three things do not come from the circuit and are choices of mine:
 - the position of the inner threshold trimmer ("DC threshold"), which the manual leaves to whoever
   lines the unit up; the knob also follows the square root of Glue, without which its lower half
   would do next to nothing;
-- the flux at which the core of the output transformer bends, chosen for the order of magnitude
-  of a good line transformer (a few tenths of a percent at 30 Hz at a high level), for want of a
-  measurement on the original.
+- the iron itself: the kind of each core (a nickel alloy in, with a narrow loop; silicon steel
+  out, as in the replacement part, with a wider one), the width of the loops and how sharply the
+  cores saturate. They are set from what such irons do, for want of a measurement on the
+  original; only the flux at which each saturates comes from published figures.
 
 Not modelled: the capacitor between the cathodes, taken as a perfect bypass (with the values of
-the paper the lows would fall by 3 dB at 40 Hz, where the manual gives 1 dB); the hysteresis of
-the cores; the power supply; the mismatch between the two halves, hence any even harmonic; the
+the paper the lows would fall by 3 dB at 40 Hz, where the manual gives 1 dB); the top of the band
+of the output transformer; the power supply; the mismatch between the two halves, hence any even harmonic; the
 lateral/vertical mode. Unlike the soft glue, this limiter hears the whole spectrum: a kick drum
 pulls the whole mix down, as on the original. At 0 %, the valves and their transformers are out of
 the circuit.
@@ -220,9 +234,9 @@ they were set from figures and have not been tuned by ear yet.
   compensates, and which does not change with the controls. It is not meant for monitoring while recording.
 - **Sample rate.** The tape and the valve limiter run four times faster than the host up to 48 kHz,
   twice up to 96 kHz, and at the host rate above.
-- **Processor use.** The valve limiter triples that of the plugin (from 3.5 % to 10.5 % of a core
-  in stereo at 48 kHz on the development machine): its valves and its output transformer are
-  solved together at every oversampled sample.
+- **Processor use.** The valve limiter triples that of the plugin (from 4 % to 12.5 % of a core
+  in stereo at 48 kHz on the development machine): its valves and the cores of its transformers
+  are solved at every oversampled sample.
 - **No model of a particular tape machine.** Bobine reproduces what tape machines have in common,
   with orders of magnitude taken from studio recorders. It does not claim to match any of them. The
   valve limiter follows one particular circuit, but was compared with no unit: it is not a
