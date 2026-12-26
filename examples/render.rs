@@ -2,7 +2,7 @@
 //! the output differs from the input, and the balance by frequency band. Handy to check on a real
 //! recording whether a setting does anything audible before trusting one's ears or blaming them.
 //!
-//! `cargo run --release --example render -- <in.wav> <preset number> [input dB] [out.wav]`
+//! `cargo run --release --example render -- <in.wav> <preset number> [input dB] [out.wav] [iron]`
 //!
 //! The presets are numbered from 0 in the order of the menu. The gain link is on, as in the plugin
 //! by default.
@@ -113,7 +113,7 @@ fn band(signal: &[f32], rate: f64, low: f64, high: f64) -> Vec<f32> {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
-        eprintln!("usage: render <in.wav> <preset number> [input dB] [out.wav]");
+        eprintln!("usage: render <in.wav> <preset number> [input dB] [out.wav] [iron]");
         std::process::exit(2);
     }
     let (input, rate) = read_wav(&args[1]);

@@ -35,8 +35,9 @@ Bobine is new. What has been verified so far:
   - with Mix between 0 and 100 % and Wow above 0 %, the dry signal now wanders in pitch with the
     processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
     test against the untouched track does not cancel any more (it still does at 0 %).
-- **The valve limiter is the latest addition, and has never been listened to.** It was checked by
-  computation only: its band and its distortion are within the figures of the Fairchild 670
+- **The valve limiter is the latest addition, and has hardly been listened to.** A first listening
+  on a master bus in Bitwig Studio found it decent; its three presets are not tuned by ear, and
+  the Iron control, added since, has not been listened to. The rest was checked by computation: its band and its distortion are within the figures of the Fairchild 670
   instruction manual, its static curves are within 1.2 dB (root mean square) of those of that
   manual, and its release times are those of the circuit. It was not compared with a real unit.
   It was measured beside a commercial emulation of the same unit, with the same signals: the two
@@ -111,7 +112,7 @@ published figures give the resistance of the windings and the level each core ta
   irreversible part of the Jiles-Atherton model, written with the flux as what is given. It does
   not depend on the speed, so its effect follows the flux, which is the voltage divided by the
   frequency: a third harmonic of 0.3 % at 30 Hz and 0.1 % at 50 Hz at 0 VU, nothing measurable
-  from the iron at 1 kHz; ten decibels less in, ten less of it against the tone; 1 % at 30 Hz at
+  from the iron at 1 kHz; ten decibels less in, ten less of it against the tone; 0.9 % at 30 Hz at
   +18 dBm, and a few percent at 50 Hz past the level the input core is given for. Small signals
   also find the cores a little stiffer than large ones, as with real steel. These figures are
   those of the limiter alone; **Iron** takes the cores for smaller ones, to hear more of it.
@@ -130,9 +131,9 @@ What this gives, measured on the model alone:
 
 | | Model | Manual of the unit |
 |---|---|---|
-| Band | −0.2 dB at 40 Hz, −0.3 dB at 15 kHz (−0.6 dB at 20 Hz, −1.7 dB at 20 kHz) | 40 Hz to 15 kHz within ±1 dB |
+| Band | −0.2 dB at 40 Hz, −0.7 dB at 15 kHz (−0.6 dB at 20 Hz, −2.2 dB at 20 kHz) | 40 Hz to 15 kHz within ±1 dB |
 | Third harmonic at 1 kHz, no limiting | 0.02 % at 0 VU, 0.5 % at +18 dBm | less than 1 % up to +18 dBm |
-| Third harmonic at 30 Hz, no limiting | 0.03 % at 0 VU, 0.8 % at +18 dBm | |
+| Third harmonic at 30 Hz, no limiting | 0.3 % at 0 VU, 0.9 % at +18 dBm | |
 | Third harmonic at 1 kHz, held 9 dB down | 0.3 % | |
 | Even harmonics | none | |
 | Limiting curves | within 1.2 dB (root mean square, 3.0 dB at worst) of the three curves of the manual, read by eye off a figure of the paper | |
@@ -168,7 +169,7 @@ lateral/vertical mode. Unlike the soft glue, this limiter hears the whole spectr
 pulls the whole mix down, as on the original. At 0 %, the valves and their transformers are out of
 the circuit.
 
-**The tape stays behind it.** The valve limiter alone is clean (0.02 % at 0 VU); the tape that
+**The tape stays behind it.** The valve limiter alone is clean (0.02 % at 1 kHz at 0 VU); the tape that
 follows is not (0.8 % at 0 VU, plus its head bump, Warmth, the wow and the hiss). To hear mostly
 the limiter, set Warmth, Lows, Wow and Hiss to 0 %, the tape to Modern at 30 ips, and keep the
 needles under 0 VU.
@@ -280,7 +281,7 @@ plugins.
 ```sh
 cargo test --lib                              # the tests
 cargo run --release --example measure 48000   # response, distortion, noise and processor use
-cargo run --release --example render -- take.wav 3 [input dB] [out.wav]   # a preset on a recording
+cargo run --release --example render -- take.wav 3 [input dB] [out.wav] [iron]   # a preset on a recording
 BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   # the interface alone
 ```
 
@@ -304,9 +305,9 @@ decides: if Windows fails, the release goes out without its archive. macOS is no
 ## To do
 
 - Listen in Bitwig Studio on real mixes and adjust the voicing.
-- Listen to the valve limiter, and to its three presets.
-- Validate the CLAP plugin with clap-validator.
-- Plugin URL and release archive.
+- Tune the valve limiter and its three presets by ear, and listen to the Iron control.
+- Try the VST3 plugin and the Windows build in a host.
+- Plugin URL and a first tagged release.
 
 ## Licence
 

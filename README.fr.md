@@ -37,8 +37,10 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
     hauteur avec le signal traité. Rien ne filtre en peigne, mais la part d'origine n'est plus
     l'entrée à l'échantillon près : un test d'annulation contre la piste intacte ne s'annule plus
     (il s'annule toujours à 0 %).
-- **Le limiteur à lampes est le dernier arrivé, et n'a jamais été écouté.** Il a été vérifié par
-  le calcul seulement : bande passante et distorsion tiennent dans les chiffres de la notice du
+- **Le limiteur à lampes est le dernier arrivé, et n'a presque pas été écouté.** Une première
+  écoute sur un master dans Bitwig Studio l'a trouvé correct ; ses trois presets ne sont pas
+  réglés à l'oreille, et le réglage Fer, ajouté depuis, n'a pas été écouté. Le reste a été
+  vérifié par le calcul : bande passante et distorsion tiennent dans les chiffres de la notice du
   Fairchild 670, ses courbes statiques sont à 1,2 dB (écart quadratique moyen) de celles de cette
   notice, ses temps de retour sont ceux du circuit. Aucune comparaison avec un vrai appareil n'a
   été faite. Il a été mesuré à côté d'une émulation du commerce du même appareil, avec les mêmes
@@ -119,7 +121,7 @@ repris d'un autre plugin.
   part irréversible du modèle de Jiles-Atherton, écrite avec le flux comme donnée. Elle ne dépend
   pas de la vitesse, donc son effet suit le flux, qui est la tension divisée par la fréquence :
   0,3 % d'harmonique 3 à 30 Hz et 0,1 % à 50 Hz à 0 VU, rien de mesurable venant du fer à 1 kHz ;
-  dix décibels de moins en entrée, dix de moins par rapport à la note ; 1 % à 30 Hz à +18 dBm, et
+  dix décibels de moins en entrée, dix de moins par rapport à la note ; 0,9 % à 30 Hz à +18 dBm, et
   quelques pour cent à 50 Hz au-delà du niveau pour lequel le noyau d'entrée est donné. Les petits
   signaux trouvent aussi les noyaux un peu plus raides que les grands, comme avec un vrai acier.
   Ces chiffres sont ceux du limiteur seul ; **Fer** prend les noyaux pour plus petits, afin d'en
@@ -139,9 +141,9 @@ Ce que cela donne, mesuré sur le modèle seul :
 
 | | Modèle | Notice de l'appareil |
 |---|---|---|
-| Bande passante | −0,2 dB à 40 Hz, −0,3 dB à 15 kHz (−0,6 dB à 20 Hz, −1,7 dB à 20 kHz) | 40 Hz à 15 kHz à ±1 dB |
+| Bande passante | −0,2 dB à 40 Hz, −0,7 dB à 15 kHz (−0,6 dB à 20 Hz, −2,2 dB à 20 kHz) | 40 Hz à 15 kHz à ±1 dB |
 | Harmonique 3 à 1 kHz, sans limitation | 0,02 % à 0 VU, 0,5 % à +18 dBm | moins de 1 % jusqu'à +18 dBm |
-| Harmonique 3 à 30 Hz, sans limitation | 0,03 % à 0 VU, 0,8 % à +18 dBm | |
+| Harmonique 3 à 30 Hz, sans limitation | 0,3 % à 0 VU, 0,9 % à +18 dBm | |
 | Harmonique 3 à 1 kHz, retenu de 9 dB | 0,3 % | |
 | Harmoniques pairs | aucun | |
 | Courbes de limitation | à 1,2 dB (écart quadratique moyen, 3,0 dB au pire) des trois courbes de la notice, lues à l'œil sur une figure de l'article | |
@@ -178,7 +180,7 @@ harmonique pair ; le mode latéral/vertical. À la différence de la colle douce
 tout le spectre : une grosse caisse fait baisser tout le mix, comme sur l'original. À 0 %, les
 lampes et leurs transformateurs sont hors circuit.
 
-**La bande reste derrière.** Le limiteur à lampes seul est propre (0,02 % à 0 VU) ; la bande qui
+**La bande reste derrière.** Le limiteur à lampes seul est propre (0,02 % à 1 kHz à 0 VU) ; la bande qui
 le suit ne l'est pas (0,8 % à 0 VU, plus sa bosse de grave, Chaleur, le pleurage et le souffle).
 Pour entendre surtout le limiteur, mettez Chaleur, Graves, Pleurage et Souffle à 0 %, la bande sur
 Moderne à 30 ips, et gardez les aiguilles sous 0 VU.
@@ -293,7 +295,7 @@ le scan des plugins.
 ```sh
 cargo test --lib                              # les tests
 cargo run --release --example measure 48000   # réponse, distorsion, bruit et charge processeur
-cargo run --release --example render -- prise.wav 3 [entrée dB] [sortie.wav]   # un preset sur une prise
+cargo run --release --example render -- prise.wav 3 [entrée dB] [sortie.wav] [fer]   # un preset sur une prise
 BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   # l'interface seule
 ```
 
@@ -319,9 +321,9 @@ sans son archive. macOS n'est pas compilé.
 ## À faire
 
 - Écouter dans Bitwig Studio sur de vrais mixages et retoucher le dosage.
-- Écouter le limiteur à lampes, et ses trois presets.
-- Valider le plugin CLAP avec clap-validator.
-- URL du plugin et archive de publication.
+- Régler à l'oreille le limiteur à lampes et ses trois presets, et écouter le réglage Fer.
+- Essayer le plugin VST3 et la version Windows dans un hôte.
+- URL du plugin et première version étiquetée.
 
 ## Licence
 
