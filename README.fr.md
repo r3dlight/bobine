@@ -245,8 +245,9 @@ ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
 
 Bobine est un plugin CLAP et VST3 pour pistes mono et stéréo. **Seul Linux x86-64 a été compilé**,
 et le seul hôte essayé est Bitwig Studio, avec le plugin CLAP (voir l'état du projet plus haut) ; le
-plugin VST3 n'a été chargé dans aucun hôte. Il faut X11 ou XWayland, et OpenGL. Le cadre utilisé
-(nih-plug) gère aussi Windows et macOS, où le plugin n'a jamais été compilé.
+plugin VST3 n'a été chargé dans aucun hôte. Il faut X11 ou XWayland, et OpenGL. L'intégration
+continue compile aussi le plugin pour Windows x86-64 (voir Développement) ; personne n'a lancé
+cette version dans un hôte. macOS n'est pas compilé.
 
 ## Installation depuis les sources
 
@@ -280,6 +281,21 @@ BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   #
 Le son est dans `src/machine.rs` (le chemin du signal et les tables de dosage), `src/tape.rs`
 (l'aimantation), `src/glue.rs` et `src/valve.rs` (les deux limiteurs), `src/oversample.rs`, `src/flutter.rs` et `src/filters.rs`. Aucun ne dépend du cadre
 de plugin. `src/lib.rs` déclare les paramètres et `src/editor.rs` dessine l'interface.
+
+### Intégration continue
+
+`.github/workflows/ci.yml` s'exécute à chaque push et à chaque pull request. Sous Linux x86-64 il
+vérifie la mise en forme et les avertissements, lance les tests, crée les plugins, valide la version
+CLAP avec clap-validator et met à disposition une archive contenant les deux plugins, le script
+d'installation, la licence et les README. Sous Windows x86-64 il lance les tests, crée les plugins, les valide et met à disposition une
+archive zip, qui contient `install.bat` : un double-clic copie le plugin CLAP dans
+`%LOCALAPPDATA%\Programs\Common\CLAP`, le dossier de l'utilisateur courant, sans droits
+d'administrateur (`install.bat vst3` pour le plugin VST3, `install.bat uninstall` pour retirer les
+deux). **Personne n'a lancé la version Windows dans un hôte, et ce script n'a jamais été exécuté
+sur une machine Windows.** Pousser une étiquette comme `v0.1.0`,
+qui doit correspondre à la version de `Cargo.toml`, publie en plus une version avec ces archives et
+leurs sommes de contrôle. C'est la version Linux qui décide : si Windows échoue, la version sort
+sans son archive. macOS n'est pas compilé.
 
 ## À faire
 

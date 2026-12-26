@@ -235,8 +235,9 @@ they were set from figures and have not been tuned by ear yet.
 
 Bobine is a CLAP and VST3 plugin for mono and stereo tracks. **Only Linux x86-64 has been built**,
 and the only host tried is Bitwig Studio, with the CLAP plugin (see the project status above); the
-VST3 plugin has not been loaded in any host. X11 or XWayland is required, and OpenGL. The framework
-(nih-plug) also supports Windows and macOS, where the plugin has never been built.
+VST3 plugin has not been loaded in any host. X11 or XWayland is required, and OpenGL. The continuous
+integration also builds the plugin for Windows x86-64 (see Development); nobody has run that build
+in a host. macOS is not built.
 
 ## Installation from source
 
@@ -270,6 +271,19 @@ BOBINE_DEMO=1 cargo run --release --bin bobine-standalone -- --backend dummy   #
 The sound is in `src/machine.rs` (the signal path and the voicing tables), `src/tape.rs` (the
 magnetisation), `src/glue.rs` and `src/valve.rs` (the two limiters), `src/oversample.rs`, `src/flutter.rs` and `src/filters.rs`. None of them depends on
 the plugin framework. `src/lib.rs` declares the parameters and `src/editor.rs` draws the interface.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request. On Linux x86-64 it checks the
+formatting and the lints, runs the tests, bundles the plugins, validates the CLAP build with
+clap-validator and uploads an archive with both plugins, the installation script, the licence and
+the READMEs. On Windows x86-64 it runs the tests, bundles, validates and uploads a zip archive, which holds
+`install.bat`: double-clicking it copies the CLAP plugin to `%LOCALAPPDATA%\Programs\Common\CLAP`,
+the folder of the current user, without administrator rights (`install.bat vst3` for the VST3
+plugin, `install.bat uninstall` to remove both). **Nobody has run the Windows build in a host, and
+that script has never been run on a Windows machine.** Pushing a tag such as `v0.1.0`, which must match the version in
+`Cargo.toml`, also publishes a release with these archives and their checksums. The Linux build
+decides: if Windows fails, the release goes out without its archive. macOS is not built.
 
 ## To do
 
