@@ -122,6 +122,8 @@ repris d'un autre plugin.
   dix décibels de moins en entrée, dix de moins par rapport à la note ; 1 % à 30 Hz à +18 dBm, et
   quelques pour cent à 50 Hz au-delà du niveau pour lequel le noyau d'entrée est donné. Les petits
   signaux trouvent aussi les noyaux un peu plus raides que les grands, comme avec un vrai acier.
+  Ces chiffres sont ceux du limiteur seul ; **Fer** prend les noyaux pour plus petits, afin d'en
+  entendre davantage.
 - **La commande** écoute la *sortie* à travers son propre transformateur (le canal le plus fort,
   et tient les deux pareillement) : un étage qui ignore ce qui est sous son seuil, un gain, un
   redresseur qui charge un condensateur à travers une petite résistance (l'attaque, 0,2 à 0,4 ms),
@@ -191,6 +193,7 @@ Moderne à 30 ips, et gardez les aiguilles sous 0 VU.
 | **Bande** | Moderne : 3 dB de réserve en plus, moins de souffle. Classique : la référence. Vintage : 3 dB de réserve en moins, plus d'harmonique 2, plus de souffle, aigus plus doux. |
 | **Limiteur** | Ce qui tient le niveau quand on monte Colle. Doux : la compression légère décrite plus haut. 1 à 6 : le limiteur à lampes, sur l'une des six positions de son sélecteur de temps de retour, rappelé à côté du titre. On peut passer de l'un à l'autre pendant la lecture. |
 | **Colle** | Avec le limiteur doux : compression du niveau envoyé sur la bande, de rien à 3:1, avec compensation du gain (2 dB à 100 %). Avec le limiteur à lampes : son seuil, sans compensation du gain. Dans les deux cas elle agit davantage quand Entrée monte. La barre sous le bouton indique la réduction (pleine à 12 dB) et garde un instant la plus forte, avec son chiffre. |
+| **Fer** | Le fer des transformateurs du limiteur à lampes. ×1 (le repère) : les vrais noyaux. Au-delà, des noyaux d'autant de fois plus petits, jusqu'à ×8 : ils saturent plus tôt et leur hystérésis pèse plus, si bien que le bas grossit, puis se salit. ×0 : plus de fer du tout. Il n'agit que sous 100 Hz environ, et la bande, derrière, distord autant de son côté : sur un mix avec basse et grosse caisse, ×1 déplace le son de moins d'un centième (42 dB dessous), ×8 d'environ quatre centièmes (28 dB dessous). Sans effet avec le limiteur sur Doux. |
 | **Chaleur** | Couleur de l'électronique. À 100 % : +3,8 dB autour de 200 Hz (une cloche large, encore +2 dB à 80 et 400 Hz), −3,7 dB au-dessus de 5 kHz, et environ 2,5 % d'harmonique 2 à +6 VU. À 0 % il ne reste que la bande. |
 | **Graves** | Hauteur de la bosse de grave, jusqu'à 3,5 dB. |
 | **Aigus** | Égalisation de lecture au-dessus de 6 kHz, ±6 dB. |
@@ -206,7 +209,7 @@ sont automatisables par l'hôte.
 ### Presets
 
 Le menu du haut propose des réglages tout faits, et les flèches à côté les font défiler. Un preset
-ne touche ni à **Sortie** ni à **Niveau lié**.
+ne touche ni à **Sortie** ni à **Niveau lié**, et remet **Fer** sur ×1.
 
 Le niveau envoyé sur la bande dépend du volume de la piste : un preset ne porte donc pas de gain
 d'entrée fixe. Le plugin mesure le niveau de ce qui est joué, avant le gain d'entrée, et un preset

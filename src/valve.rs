@@ -160,6 +160,8 @@ pub struct Iron {
     coercive: f64,
     /// Stretch of flux over which it turns round, in webers.
     reach: f64,
+    /// Amperes per weber on a signal too small to turn the hysteresis round.
+    small: f64,
 }
 
 impl Iron {
@@ -174,13 +176,34 @@ impl Iron {
             knee,
             coercive,
             reach: coercive * henrys / stiff,
+            small: 1.0 / henrys,
         }
     }
 
     /// With the flux at `flux`, coming from the state of `core`: the magnetising current, how
     /// much it grows per weber, and the current of the hysteresis to keep if the step is taken.
+    ///
+    /// `pushed` is how many times smaller the core is taken to be than the real one: it meets
+    /// the same flux with that many times less iron, so it saturates that much sooner and its
+    /// loop weighs that much more, while a small signal finds the same inductance. 1 is the real
+    /// core, 0 an inductance and nothing else.
     #[inline]
-    fn at(&self, core: &Core, flux: f64) -> (f64, f64, f64) {
+    fn at(&self, core: &Core, flux: f64, pushed: f64) -> (f64, f64, f64) {
+        if pushed < 0.01 {
+            return (flux * self.small, self.small, core.lag);
+        }
+        let (flux, held) = (flux * pushed, core.flux * pushed);
+        let (current, slope, lag) = self.of(held, core.lag, flux);
+        (current / pushed, slope, lag)
+    }
+
+    /// The same for the real core, from the flux and the hysteresis it was left with.
+    #[inline]
+    fn of(&self, held: f64, lagging: f64, flux: f64) -> (f64, f64, f64) {
+        let core = Core {
+            flux: held,
+            lag: lagging,
+        };
         let bent = (flux / self.knee).powi(4);
         let moved = flux - core.flux;
         let towards = if moved >= 0.0 { self.coercive } else { -self.coercive };
@@ -370,6 +393,8 @@ pub struct Circuit {
     /// the share of its voltage that reaches the line.
     load: f64,
     to_line: f64,
+    /// How hard the cores of the transformers are pushed: 1 for the real ones (see [`Iron`]).
+    iron: f64,
 }
 
 impl Circuit {
@@ -399,7 +424,14 @@ impl Circuit {
             drive: 1.0 / stage_gain(0.0),
             load: 1.0 / series + 1.0 / output::CORE_OHMS,
             to_line,
+            iron: 1.0,
         }
+    }
+
+    /// How many times smaller than the real ones the cores of the transformers are taken to be:
+    /// 0 (no iron at all) to 8.
+    pub fn set_iron(&mut self, pushed: f64) {
+        self.iron = pushed.clamp(0.0, 8.0);
     }
 }
 
@@ -472,7 +504,7 @@ impl Stage {
         let mut state = (0.0, self.input_core.lag);
         for _ in 0..PASSES {
             let flux = self.input_core.flux + half_step * (across + self.input_volts);
-            let (current, slope, lag) = input::IRON.at(&self.input_core, flux);
+            let (current, slope, lag) = input::IRON.at(&self.input_core, flux, circuit.iron);
             let excess = across - fed * line + circuit.input_seen * current;
             across -= excess / (1.0 + circuit.input_seen * slope * half_step);
             state = (current, lag);
@@ -498,7 +530,7 @@ impl Stage {
             let (push, push_slope) = pushing.current(plate - primary);
             let (pull, pull_slope) = pulling.current(plate + primary);
             let flux = self.core.flux + half_step * (primary + self.primary);
-            let (magnetising, magnetising_slope, lag) = output::IRON.at(&self.core, flux);
+            let (magnetising, magnetising_slope, lag) = output::IRON.at(&self.core, flux, circuit.iron);
             let excess = TRIODES * (push - pull) - circuit.load * primary - magnetising;
             let slope = -TRIODES * (push_slope + pull_slope) - circuit.load - half_step * magnetising_slope;
             primary -= excess / slope;
@@ -815,7 +847,7 @@ mod tests {
         let mut traced = Vec::new();
         for n in 0..turns * steps {
             let flux = size * (TAU * n as f64 / steps as f64).sin();
-            let (current, _, lag) = iron.at(&core, flux);
+            let (current, _, lag) = iron.at(&core, flux, 1.0);
             core = Core { flux, lag };
             if n >= (turns - 1) * steps {
                 traced.push((flux, current));
@@ -891,8 +923,9 @@ mod tests {
                 for moved in [-0.4, -0.01, 0.003, 0.2] {
                     let flux = core.flux + moved * iron.knee;
                     let step = 1e-7 * iron.knee;
-                    let (_, slope, _) = iron.at(&core, flux);
-                    let measured = (iron.at(&core, flux + step).0 - iron.at(&core, flux - step).0) / (2.0 * step);
+                    let (_, slope, _) = iron.at(&core, flux, 1.0);
+                    let measured =
+                        (iron.at(&core, flux + step, 1.0).0 - iron.at(&core, flux - step, 1.0).0) / (2.0 * step);
                     assert!((slope / measured - 1.0).abs() < 1e-4, "{slope} {measured}");
                     assert!(slope > 0.0);
                 }

@@ -99,6 +99,9 @@ pub struct Settings {
     /// Compression of the level sent to the tape, 0 (none) to 1.
     pub glue: f64,
     pub limiter: Limiter,
+    /// How hard the iron of the transformers of the valve limiter is pushed: 0 (none), 1 (the
+    /// real cores) to 8 (cores eight times smaller).
+    pub iron: f64,
 }
 
 impl Default for Settings {
@@ -116,6 +119,7 @@ impl Default for Settings {
             warmth: 0.3,
             glue: 0.2,
             limiter: Limiter::Soft,
+            iron: 1.0,
         }
     }
 }
@@ -423,6 +427,8 @@ pub struct Machine {
     /// Share of the valve limiter in the level sent to the tape, 0 (the soft glue) to 1. It moves
     /// in a straight line and is eased when it is used, see [`LIMITER_SWITCH_SECONDS`].
     valve_share: f64,
+    /// How hard the iron of the transformers is pushed, which glides like the gains.
+    iron: f64,
     /// Whether the valves were working on the last sample.
     valve_running: bool,
 }
@@ -535,6 +541,7 @@ impl Machine {
             circuit: Circuit::new(sample_rate * valve_factor as f64),
             sidechain: Sidechain::new(sample_rate * valve_factor as f64),
             valve_share: 0.0,
+            iron: 1.0,
             valve_running: false,
         };
         machine.reset();
@@ -620,8 +627,10 @@ impl Machine {
             Limiter::Valve(position) => (&NETWORKS[position.min(NETWORKS.len() - 1)], 0.0),
             Limiter::Soft => (&NETWORKS[0], 0.0),
         };
+        let iron_target = settings.iron.clamp(0.0, 8.0);
         if self.control.is_none() {
             self.valve_share = valve_target;
+            self.iron = iron_target;
         }
         let (mut voicing, mut curves) = self.control.unwrap_or_else(|| {
             (self.input_gain, self.output_gain, self.mix) = (input_target, output_target, mix_target);
@@ -676,6 +685,8 @@ impl Machine {
                 self.input_gain = glide(self.input_gain, input_target, gain_step);
                 self.output_gain = glide(self.output_gain, output_target, gain_step);
                 self.mix = glide(self.mix, mix_target, gain_step);
+                self.iron = glide(self.iron, iron_target, gain_step);
+                self.circuit.set_iron(self.iron);
                 self.dry_follow = if follow_target > self.dry_follow {
                     (self.dry_follow + follow_step).min(1.0)
                 } else {
@@ -1163,6 +1174,44 @@ mod tests {
     }
 
     #[test]
+    fn pushing_the_iron_changes_the_lows_and_leaves_the_rest_alone() {
+        let sample_rate = 48_000.0;
+        // Through the valve limiter with its threshold barely open.
+        let played = |iron: f64, frequency: f64| {
+            let settings = Settings {
+                iron,
+                glue: 0.01,
+                limiter: Limiter::Valve(2),
+                ..plain()
+            };
+            let mut machine = Machine::new(sample_rate, 1);
+            let input = sine(sample_rate, frequency, ZERO_VU, 2.0);
+            run(&mut machine, &settings, &input)
+        };
+        // How far under a signal another one differs from it, in decibels.
+        let apart = |one: &[f32], other: &[f32]| {
+            let half = one.len() / 2;
+            let power: f64 = one[half..].iter().map(|&y| (y as f64).powi(2)).sum();
+            let difference: f64 = one[half..]
+                .iter()
+                .zip(&other[half..])
+                .map(|(&a, &b)| (a as f64 - b as f64).powi(2))
+                .sum();
+            10.0 * (power / difference.max(1e-30)).log10()
+        };
+        // On a low note, the real cores move the sound by a hundredth, cores eight times smaller
+        // by several hundredths. The tape behind them distorts as much on its own, so this is
+        // measured as a difference, not as a harmonic.
+        let low = [0.0, 1.0, 8.0].map(|iron| played(iron, 40.0));
+        let (real, pushed) = (apart(&low[0], &low[1]), apart(&low[0], &low[2]));
+        assert!((35.0..50.0).contains(&real), "{real}");
+        assert!((15.0..30.0).contains(&pushed), "{pushed}");
+        // In the middle of the band there is nothing of it.
+        let middle = [0.0, 8.0].map(|iron| played(iron, 1_000.0));
+        assert!(apart(&middle[0], &middle[1]) > 60.0);
+    }
+
+    #[test]
     fn the_valve_limiter_at_zero_is_out_of_the_way() {
         let sample_rate = 48_000.0;
         let input = sine(sample_rate, 440.0, 3.0 * ZERO_VU, 0.5);
@@ -1456,6 +1505,7 @@ mod tests {
             warmth: 0.9,
             glue: 0.9,
             limiter: Limiter::Soft,
+            iron: 3.0,
         };
         for sample_rate in [44_100.0, 48_000.0] {
             // Two different tracks, the louder one on the right.
@@ -1568,6 +1618,7 @@ mod tests {
                     warmth: 1.0,
                     glue: 1.0,
                     limiter,
+                    iron: 8.0,
                 };
                 let (mut left, mut right) = (noise(scale), noise(scale));
                 machine.process(&settings, &mut [&mut left, &mut right]);

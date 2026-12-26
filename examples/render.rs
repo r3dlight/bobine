@@ -135,6 +135,7 @@ fn main() {
         warmth: preset.warmth as f64,
         glue: preset.glue as f64,
         limiter: preset.limiter,
+        iron: args.get(5).and_then(|arg| arg.parse().ok()).unwrap_or(1.0),
     };
 
     let mut machine = Machine::new(rate as f64, input.len());

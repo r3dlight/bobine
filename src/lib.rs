@@ -169,6 +169,9 @@ pub struct BobineParams {
     /// What the glue is made of.
     #[id = "limiter"]
     pub limiter: EnumParam<LimiterParam>,
+    /// How hard the iron of the transformers of the valve limiter is pushed, 1 for the real ones.
+    #[id = "iron"]
+    pub iron: FloatParam,
 }
 
 fn decibels(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
@@ -214,6 +217,20 @@ impl Default for BobineParams {
             warmth: percent("Warmth", defaults.warmth as f32, 0.0),
             glue: percent("Glue", defaults.glue as f32, 0.0),
             limiter: EnumParam::new("Glue type", LimiterParam::Soft),
+            // The real cores sit a third of the way up, and half of the travel is under twice.
+            iron: FloatParam::new(
+                "Iron",
+                defaults.iron as f32,
+                FloatRange::Skewed {
+                    min: 0.0,
+                    max: 8.0,
+                    factor: 0.5,
+                },
+            )
+            .with_value_to_string(Arc::new(|value| format!("×{:.1}", (value * 10.0).round() / 10.0 + 0.0)))
+            .with_string_to_value(Arc::new(|text| {
+                text.trim().trim_start_matches(['×', 'x', 'X']).trim().parse().ok()
+            })),
         }
     }
 }
@@ -244,6 +261,7 @@ impl BobineParams {
             warmth: self.warmth.value() as f64,
             glue: self.glue.value() as f64,
             limiter: self.limiter.value().into(),
+            iron: self.iron.value() as f64,
         }
     }
 }

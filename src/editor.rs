@@ -13,7 +13,7 @@ use std::f32::consts::{PI, TAU};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-pub const WIDTH: u32 = 920;
+pub const WIDTH: u32 = 996;
 pub const HEIGHT: u32 = 540;
 
 const HEADER: f32 = 46.0;
@@ -284,6 +284,7 @@ fn apply_preset(setter: &ParamSetter, params: &BobineParams, meters: &Meters, pr
     set(setter, &params.warmth, preset.warmth);
     set(setter, &params.glue, preset.glue);
     set(setter, &params.limiter, preset.limiter.into());
+    set(setter, &params.iron, 1.0);
 }
 
 /// A small arrow button; `forward` points it to the right.
@@ -1160,7 +1161,7 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     let spacing = 75.0;
     let x = |index: usize| first + index as f32 * spacing;
     // Light lines between the groups: level in, tone, tape defects, level out.
-    for index in [0usize, 2, 5, 7] {
+    for index in [0usize, 3, 6, 8] {
         let line = if index == 0 {
             x(0) - spacing * 0.5 - 6.0
         } else {
@@ -1214,21 +1215,22 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
     }
     knob(ui, setter, &params.glue, pos2(x(1), y), text.glue, text.glue_tip, false);
     reduction_meter(ui, state, pos2(x(1), y + 75.0));
+    knob(ui, setter, &params.iron, pos2(x(2), y), text.iron, text.iron_tip, true);
     knob(
         ui,
         setter,
         &params.warmth,
-        pos2(x(2), y),
+        pos2(x(3), y),
         text.warmth,
         text.warmth_tip,
         false,
     );
-    knob(ui, setter, &params.lows, pos2(x(3), y), text.lows, text.lows_tip, false);
+    knob(ui, setter, &params.lows, pos2(x(4), y), text.lows, text.lows_tip, false);
     knob(
         ui,
         setter,
         &params.highs,
-        pos2(x(4), y),
+        pos2(x(5), y),
         text.highs,
         text.highs_tip,
         true,
@@ -1237,18 +1239,18 @@ fn controls(ui: &mut egui::Ui, setter: &ParamSetter, state: &mut State, rect: Re
         ui,
         setter,
         &params.flutter,
-        pos2(x(5), y),
+        pos2(x(6), y),
         text.flutter,
         text.flutter_tip,
         false,
     );
-    knob(ui, setter, &params.hiss, pos2(x(6), y), text.hiss, text.hiss_tip, false);
-    knob(ui, setter, &params.mix, pos2(x(7), y), text.mix, text.mix_tip, false);
+    knob(ui, setter, &params.hiss, pos2(x(7), y), text.hiss, text.hiss_tip, false);
+    knob(ui, setter, &params.mix, pos2(x(8), y), text.mix, text.mix_tip, false);
     let output_tip = if params.link.value() {
         text.output_linked_tip
     } else {
         text.output_tip
     };
-    knob(ui, setter, &params.output, pos2(x(8), y), text.output, output_tip, true);
-    output_meter(ui, state, pos2(x(8), y + 75.0));
+    knob(ui, setter, &params.output, pos2(x(9), y), text.output, output_tip, true);
+    output_meter(ui, state, pos2(x(9), y + 75.0));
 }

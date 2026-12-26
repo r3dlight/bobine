@@ -118,6 +118,9 @@ impl Preset {
             && close(self.warmth, settings.warmth)
             && close(self.glue, settings.glue)
             && self.limiter == settings.limiter
+            // Every preset leaves the iron of the valve limiter as it really is; with the soft
+            // glue it is out of the circuit, wherever its control is.
+            && (self.limiter == Limiter::Soft || (settings.iron - 1.0).abs() < 0.004)
     }
 }
 
@@ -163,6 +166,7 @@ mod tests {
                 warmth: preset.warmth as f64,
                 glue: preset.glue as f64,
                 limiter: preset.limiter,
+                iron: 1.0,
             };
             // Found again whatever the levels, and never mistaken for another one.
             assert_eq!(current(&settings), Some(index));

@@ -113,7 +113,8 @@ published figures give the resistance of the windings and the level each core ta
   frequency: a third harmonic of 0.3 % at 30 Hz and 0.1 % at 50 Hz at 0 VU, nothing measurable
   from the iron at 1 kHz; ten decibels less in, ten less of it against the tone; 1 % at 30 Hz at
   +18 dBm, and a few percent at 50 Hz past the level the input core is given for. Small signals
-  also find the cores a little stiffer than large ones, as with real steel.
+  also find the cores a little stiffer than large ones, as with real steel. These figures are
+  those of the limiter alone; **Iron** takes the cores for smaller ones, to hear more of it.
 - **The control amplifier** listens to the *output* through its own transformer (the loudest
   channel, and holds both alike): a stage that ignores what is under its threshold, a gain, a
   rectifier that charges a capacitor through a small resistance (the attack, 0.2 to 0.4 ms), which
@@ -182,6 +183,7 @@ needles under 0 VU.
 | **Tape** | Modern: 3 dB more headroom, less hiss. Classic: the reference. Vintage: 3 dB less headroom, more second harmonic, more hiss, softer highs. |
 | **Limiter** | What holds the level when Glue is turned up. Soft: the light compression described above. 1 to 6: the valve limiter, on one of the six positions of its release time switch, recalled beside the title. It can be switched while playing. |
 | **Glue** | With the soft limiter: compression of the level sent to the tape, from none to 3:1, with the gain made up (2 dB at 100 %). With the valve limiter: its threshold, with no gain made up. Either way it does more as Input goes up. The bar under the knob shows the reduction (full at 12 dB), and holds the deepest for a moment with its figure. |
+| **Iron** | The iron of the transformers of the valve limiter. ×1 (the mark): the real cores. Above, cores that many times smaller, up to ×8: they saturate sooner and their hysteresis weighs more, so the bottom thickens, then gets dirty. ×0: no iron at all. It only acts under about 100 Hz, and the tape behind distorts as much on its own: on a mix with bass and kick drum, ×1 moves the sound by less than a hundredth (42 dB under it), ×8 by about four hundredths (28 dB under). Does nothing with the limiter on Soft. |
 | **Warmth** | Colour of the electronics. At 100 %: +3.8 dB around 200 Hz (a wide bell, still +2 dB at 80 and 400 Hz), −3.7 dB above 5 kHz, and about 2.5 % of second harmonic at +6 VU. At 0 % only the tape is left. |
 | **Lows** | Height of the head bump, up to 3.5 dB. |
 | **Highs** | Playback equalisation above 6 kHz, ±6 dB. |
@@ -196,7 +198,7 @@ value; the mouse wheel moves step by step. Every control can be automated by the
 ### Presets
 
 The menu at the top offers ready-made settings, and the arrows beside it step through them. A
-preset leaves **Output** and **Gain link** alone.
+preset leaves **Output** and **Gain link** alone, and puts **Iron** back on ×1.
 
 How hard the tape is driven depends on how loud the track is, so a preset does not carry a fixed
 input gain. The plugin measures the level of what is played, before the input gain, and a preset
