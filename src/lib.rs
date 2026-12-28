@@ -397,7 +397,9 @@ impl Vst3Plugin for Bobine {
     ];
 }
 
+#[cfg(feature = "export")]
 nih_export_clap!(Bobine);
+#[cfg(feature = "export")]
 nih_export_vst3!(Bobine);
 
 #[cfg(test)]
