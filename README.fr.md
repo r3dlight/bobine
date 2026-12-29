@@ -24,9 +24,8 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
 - **Le réglage à l'oreille est en cours.** Le dosage des effets est parti de chiffres publiés pour
   des machines de studio. La première écoute a trouvé les presets inaudibles sur des pistes
   faibles : l'entrée se règle maintenant d'après le niveau mesuré de la piste, les presets poussent
-  davantage la bande et le réglage Chaleur a été ajouté. Le réglage Colle est venu ensuite. Rien de
-  tout cela n'a encore été écouté.
-- **Trois corrections plus récentes changent le son, et n'ont pas été écoutées non plus.** Les
+  davantage la bande et le réglage Chaleur a été ajouté. Le réglage Colle est venu ensuite.
+- **Trois corrections plus récentes changent le son.** Les
   tables du dosage n'ont pas été touchées, mais :
   - avec Pleurage au-dessus de 0 %, les aigus ne sont plus ternis : l'ancienne lecture du retard de
     pleurage perdait en moyenne 1,4 dB à 15 kHz et 3,3 dB à 20 kHz (à 48 kHz), et cette perte
@@ -37,9 +36,8 @@ Bobine est tout neuf. Ce qui a été vérifié à ce jour :
     hauteur avec le signal traité. Rien ne filtre en peigne, mais la part d'origine n'est plus
     l'entrée à l'échantillon près : un test d'annulation contre la piste intacte ne s'annule plus
     (il s'annule toujours à 0 %).
-- **Le limiteur à lampes est le dernier arrivé, et n'a presque pas été écouté.** Une première
-  écoute sur un master dans Bitwig Studio l'a trouvé correct ; ses trois presets ne sont pas
-  réglés à l'oreille, et le réglage Fer, ajouté depuis, n'a pas été écouté. Le reste a été
+- **Le limiteur à lampes est le dernier arrivé.** Écouté sur un master dans Bitwig Studio, il a
+  été trouvé correct. Le reste a été
   vérifié par le calcul : bande passante et distorsion tiennent dans les chiffres de la notice du
   Fairchild 670, ses courbes statiques sont à 1,2 dB (écart quadratique moyen) de celles de cette
   notice, ses temps de retour sont ceux du circuit. Aucune comparaison avec un vrai appareil n'a
@@ -242,7 +240,7 @@ bouton est déplacé.
 | Lampes : master | 15 | Classique | +2 VU | 60 %, lampes 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
 
 Les presets sont dans `src/presets.rs` et leurs noms dans `src/i18n.rs`. Comme le reste du dosage,
-ils ont été fixés d'après des chiffres et pas encore réglés à l'oreille.
+ils ont été fixés d'après des chiffres, puis écoutés dans Bitwig Studio.
 
 ## Limites
 

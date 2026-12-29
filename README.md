@@ -23,9 +23,8 @@ Bobine is new. What has been verified so far:
 - **Still being tuned by ear.** The voicing (how much of each effect the controls give) started from
   figures published for studio machines. The first listening found the presets inaudible on quiet
   tracks: the input is now set from the measured level of the track, the presets drive the tape
-  harder and the Warmth control was added. The Glue control came after. None of this has been
-  listened to yet.
-- **Three later fixes change the sound, and have not been listened to either.** The tables of the
+  harder and the Warmth control was added. The Glue control came after.
+- **Three later fixes change the sound.** The tables of the
   voicing were left alone, but:
   - with Wow above 0 %, the highs are no longer dulled: the previous reading of the wow and flutter
     delay lost 1.4 dB at 15 kHz and 3.3 dB at 20 kHz on average (at 48 kHz), and the loss fluttered.
@@ -35,9 +34,8 @@ Bobine is new. What has been verified so far:
   - with Mix between 0 and 100 % and Wow above 0 %, the dry signal now wanders in pitch with the
     processed one. Nothing combs, but the dry part is no longer the input sample for sample: a null
     test against the untouched track does not cancel any more (it still does at 0 %).
-- **The valve limiter is the latest addition, and has hardly been listened to.** A first listening
-  on a master bus in Bitwig Studio found it decent; its three presets are not tuned by ear, and
-  the Iron control, added since, has not been listened to. The rest was checked by computation: its band and its distortion are within the figures of the Fairchild 670
+- **The valve limiter is the latest addition.** Listened to on a master bus in Bitwig Studio, it
+  was found decent. The rest was checked by computation: its band and its distortion are within the figures of the Fairchild 670
   instruction manual, its static curves are within 1.2 dB (root mean square) of those of that
   manual, and its release times are those of the circuit. It was not compared with a real unit.
   It was measured beside a commercial emulation of the same unit, with the same signals: the two
@@ -229,7 +227,7 @@ shows "Custom" as soon as another control does.
 | Valves: master | 15 | Classic | +2 VU | 60 %, valves 5 | 25 % | 40 % | 0 % | 10 % | 0 % | 100 % |
 
 The presets are in `src/presets.rs` and their names in `src/i18n.rs`. Like the rest of the voicing,
-they were set from figures and have not been tuned by ear yet.
+they were set from figures, then listened to in Bitwig Studio.
 
 ## Limits
 
